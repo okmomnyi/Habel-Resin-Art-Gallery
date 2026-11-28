@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { rateLimitRetryMessage } from "@/modules/identity/rate-limit-message";
 
 type Mode = "register" | "login" | "forgot" | "reset";
 type RegistrationOutcome = { status: "created" | "already_registered" | "verification_resent"; emailDelivery: "sent" | "failed" | "unavailable" | "not_attempted" };
@@ -45,7 +46,10 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
         body: JSON.stringify(payload),
       });
       const result = await response.json() as { data?: { requiresSecondFactor?: boolean } & Partial<RegistrationOutcome>; message?: string; error?: { message?: string } };
-      if (!response.ok) throw new Error(result.error?.message || "Please check your details and try again.");
+      if (!response.ok) {
+        if (response.status === 429) throw new Error(rateLimitRetryMessage(response.headers.get("retry-after")));
+        throw new Error(result.error?.message || "Please check your details and try again.");
+      }
       if (mode === "login" && result.data?.requiresSecondFactor) {
         router.replace("/admin/mfa");
       } else if (mode === "login") {
@@ -92,6 +96,7 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
         {mode === "reset" && !token && <Field label="Secure link token" name="token" required minLength={32} maxLength={128} />}
         {mode === "reset" && token && <p className="text-xs text-muted">A secure link is ready. Confirm below to continue.</p>}
         {error && <p role="alert" className="text-sm text-status-error">{error}</p>}
+        {mode === "register" && error && <p className="text-sm"><Link href="/auth/login" className="gallery-link">Sign in</Link><span aria-hidden="true"> · </span><Link href="/auth/forgot-password" className="gallery-link">Reset password</Link></p>}
         {message && <p role="status" className="text-sm leading-6 text-charcoal">{message}</p>}
         <button disabled={busy} className="gallery-button w-full">{busy ? "Please wait…" : current.button}</button>
       </form>}
