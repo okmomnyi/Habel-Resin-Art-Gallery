@@ -2,8 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 type Mode = "register" | "login" | "forgot" | "reset";
+type RegistrationOutcome = { status: "created" | "already_registered" | "verification_resent"; emailDelivery: "sent" | "failed" | "unavailable" | "not_attempted" };
 
 const config: Record<Mode, { title: string; description: string; endpoint: string; button: string }> = {
   register: { title: "Create your account", description: "Your account keeps your orders and delivery details together.", endpoint: "/api/auth/register", button: "Create account" },
@@ -17,6 +19,7 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [registrationOutcome, setRegistrationOutcome] = useState<RegistrationOutcome | null>(null);
   const current = config[mode];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -41,7 +44,7 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const result = await response.json() as { data?: { requiresSecondFactor?: boolean }; message?: string; error?: { message?: string } };
+      const result = await response.json() as { data?: { requiresSecondFactor?: boolean } & Partial<RegistrationOutcome>; message?: string; error?: { message?: string } };
       if (!response.ok) throw new Error(result.error?.message || "Please check your details and try again.");
       if (mode === "login" && result.data?.requiresSecondFactor) {
         router.replace("/admin/mfa");
@@ -52,7 +55,13 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
       } else if (mode === "reset") {
         setMessage("Your password has been updated. You can now sign in.");
       } else if (mode === "register") {
-        setMessage("If this address can be registered, we’ve sent an activation link. Open it to activate your account, then sign in.");
+        const outcome = result.data;
+        if (outcome?.status && outcome.emailDelivery) {
+          setRegistrationOutcome({ status: outcome.status, emailDelivery: outcome.emailDelivery });
+          setMessage(result.message || "Signup completed.");
+        } else {
+          setError("We couldn’t confirm the signup result. Please try again or use the sign-in page to check your account.");
+        }
       } else {
         setMessage(result.message || "If the details are valid, check your email for next steps.");
       }
@@ -68,7 +77,14 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
       <p className="gallery-kicker">Habel · Customer account</p>
       <h1 className="mt-4 font-serif text-4xl font-semibold">{current.title}</h1>
       <p className="mt-3 leading-7 text-gallery-copy">{current.description}</p>
-      <form onSubmit={submit} className="mt-8 space-y-5">
+      {mode === "register" && registrationOutcome ? <div role="status" className="mt-8 space-y-5 border border-border bg-ivory p-5">
+        <p className="leading-7 text-gallery-copy">{message}</p>
+        <div className="flex flex-wrap gap-4 text-sm font-semibold">
+          <Link href="/auth/login" className="gallery-link">Sign in</Link>
+          {registrationOutcome.status === "already_registered" && <Link href="/auth/forgot-password" className="gallery-link">Reset password</Link>}
+          {(registrationOutcome.status === "created" || registrationOutcome.status === "verification_resent") && registrationOutcome.emailDelivery !== "sent" && <Link href="/account" className="gallery-link">Open account to resend email</Link>}
+        </div>
+      </div> : <form onSubmit={submit} className="mt-8 space-y-5">
         {mode === "register" && <Field label="Full name" name="name" autoComplete="name" required minLength={2} maxLength={100} />}
         {(mode === "register" || mode === "login" || mode === "forgot") && <Field label="Email address" name="email" type="email" autoComplete="email" required maxLength={254} />}
         {(mode === "register" || mode === "login" || mode === "reset") && <Field label="Password" name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 12} maxLength={128} />}
@@ -78,7 +94,7 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
         {error && <p role="alert" className="text-sm text-status-error">{error}</p>}
         {message && <p role="status" className="text-sm leading-6 text-charcoal">{message}</p>}
         <button disabled={busy} className="gallery-button w-full">{busy ? "Please wait…" : current.button}</button>
-      </form>
+      </form>}
     </section>
   );
 }

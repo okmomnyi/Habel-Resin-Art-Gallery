@@ -7,6 +7,7 @@ import { AuthorizationError, requireCustomer, type Actor } from "@/lib/security/
 import { newOpaqueToken, hashPassword, sha256, verifyPassword } from "./crypto";
 import { identityEmailTemplate, sendIdentityEmail } from "./notifications";
 import { emailVerificationUrl } from "./verification-link";
+import type { RegistrationResult } from "./registration-outcome";
 import { decryptTotpSecret, encryptTotpSecret, findTotpCounter, generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, matchesRecoveryCode, totpUri } from "./mfa";
 
 const SESSION_COOKIE = "__Host-resin_session";
@@ -115,13 +116,16 @@ export async function requireVerifiedCustomer(): Promise<Actor> {
   return actor;
 }
 
-export async function registerUser(input: { name: string; email: string; password: string }) {
+export async function registerUser(input: { name: string; email: string; password: string }): Promise<RegistrationResult> {
   const email = normalizeEmail(input.email);
   const passwordHash = await hashPassword(input.password);
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
-    if (!existing.emailVerifiedAt) await requestEmailVerification(email);
-    return { accepted: true as const };
+    if (existing.emailVerifiedAt) return { status: "already_registered" as const, emailDelivery: "not_attempted" as const };
+    const verification = await requestEmailVerification(email);
+    return verification.emailDelivery === "not_attempted"
+      ? { status: "already_registered" as const, emailDelivery: "not_attempted" as const }
+      : { status: "verification_resent" as const, emailDelivery: verification.emailDelivery };
   }
 
   const rawToken = newOpaqueToken();
@@ -139,19 +143,25 @@ export async function registerUser(input: { name: string; email: string; passwor
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return { accepted: true as const };
+      const racedUser = await prisma.user.findUnique({ where: { email }, select: { emailVerifiedAt: true } });
+      if (!racedUser) throw error;
+      if (racedUser.emailVerifiedAt) return { status: "already_registered" as const, emailDelivery: "not_attempted" as const };
+      const verification = await requestEmailVerification(email);
+      return verification.emailDelivery === "not_attempted"
+        ? { status: "already_registered" as const, emailDelivery: "not_attempted" as const }
+        : { status: "verification_resent" as const, emailDelivery: verification.emailDelivery };
     }
     throw error;
   }
   const url = emailVerificationUrl(appUrl(), rawToken);
-  await sendIdentityEmail({
+  const emailDelivery = await sendVerificationEmail({
     to: email,
     userId: user.id,
     type: NotificationType.ACCOUNT_VERIFICATION,
     subject: "Activate your Habel Resin Art Gallery account",
     html: identityEmailTemplate("Activate your account", "Confirm your email address to activate your Habel Resin Art Gallery account.", url, "Activate my account"),
   });
-  return { accepted: true as const };
+  return { status: "created" as const, emailDelivery };
 }
 
 export async function loginUser(emailInput: string, password: string): Promise<{ requiresSecondFactor: boolean; emailVerified: boolean; requiresEnrollment?: boolean }> {
@@ -182,7 +192,7 @@ export async function requestEmailVerification(emailInput: string) {
     prisma.verificationToken.create({ data: { email, purpose: TOKEN_PURPOSE_VERIFY, tokenHash: sha256(rawToken), expiresAt } }),
   ]);
   const url = emailVerificationUrl(appUrl(), rawToken);
-  const emailDelivery = await sendIdentityEmail({
+  const emailDelivery = await sendVerificationEmail({
     to: email,
     userId: user.id,
     type: NotificationType.ACCOUNT_VERIFICATION,
@@ -190,6 +200,15 @@ export async function requestEmailVerification(emailInput: string) {
     html: identityEmailTemplate("Activate your account", "Confirm your email address to activate your Habel Resin Art Gallery account.", url, "Activate my account"),
   });
   return { accepted: true as const, emailDelivery };
+}
+
+async function sendVerificationEmail(message: Parameters<typeof sendIdentityEmail>[0]): Promise<"sent" | "unavailable" | "failed"> {
+  try {
+    return await sendIdentityEmail(message);
+  } catch (error) {
+    console.error("Verification email attempt failed", error instanceof Error ? error.name : "UnknownError");
+    return "failed";
+  }
 }
 
 export async function verifyEmail(rawToken: string): Promise<void> {

@@ -3,6 +3,7 @@ import { normalizeEmail, registerUser } from "@/modules/identity/service";
 import { requestClientKey, rateLimitIdentity } from "@/modules/identity/rate-limit";
 import { sha256 } from "@/modules/identity/crypto";
 import { registrationSchema } from "@/modules/identity/registration-schema";
+import { registrationResultMessage } from "@/modules/identity/registration-outcome";
 
 export async function POST(request: Request) {
   try {
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
     const email = normalizeEmail(input.email);
     await rateLimitIdentity(`register:email:${sha256(email)}`, { limit: 4, windowMs: 60 * 60_000 });
     const result = await registerUser({ name: input.name, email, password: input.password });
-    return Response.json({ data: result, message: "If this address can be registered, we’ll send an email with next steps." }, { status: 202 });
+    return Response.json({ data: result, message: registrationResultMessage(result) }, { status: result.status === "created" ? 201 : 200 });
   } catch (error) {
     return jsonError(error);
   }
