@@ -50,7 +50,7 @@
     @apply inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-white/10 hover:text-nav-gold;
   }
   .nav-destination {
-    @apply relative flex min-h-12 flex-col items-center justify-center gap-1 rounded px-2 text-xs leading-4 font-bold tracking-wide whitespace-nowrap text-stone-300 uppercase hover:text-white;
+    @apply relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded px-2 text-xs leading-4 font-semibold whitespace-nowrap text-stone-300 hover:text-white;
   }
   .gallery-nav [aria-current] { color: var(--color-nav-gold); }
   .nav-destination[aria-current]::after {
@@ -75,7 +75,7 @@
     .hero-wash {
       background: linear-gradient(90deg, var(--color-hero-canvas) 24%, color-mix(in srgb, var(--color-hero-canvas) 95%, transparent) max(32%, 25rem), color-mix(in srgb, var(--color-hero-canvas) 58%, transparent) max(46%, 30rem), transparent 80%);
     }
-    .hero-inner { padding: 6.5rem clamp(4.5rem, 6.2vw, 6rem) 2.5rem; }
+    .hero-inner { padding: 7.5rem clamp(4.5rem, 6.2vw, 6rem) 2.5rem; }
   }
   .gallery-label {
     @apply text-[0.8125rem] leading-5 font-semibold tracking-[0.08em] uppercase;

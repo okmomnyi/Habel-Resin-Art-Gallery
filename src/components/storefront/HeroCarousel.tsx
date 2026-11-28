@@ -15,6 +15,7 @@ export function HeroCarousel({ slides }: { slides: readonly [HeroSlide, ...HeroS
   const [playing, setPlaying] = useState(true);
   const [hovering, setHovering] = useState(false);
   const slide = slides[active];
+  const lastWordStart = slide.title.lastIndexOf(" ") + 1;
   const count = slides.length;
 
   useEffect(() => {
@@ -52,9 +53,9 @@ export function HeroCarousel({ slides }: { slides: readonly [HeroSlide, ...HeroS
     <div aria-hidden="true" className="hero-wash"/>
     <div className="hero-inner">
       <div aria-live={playing ? "off" : "polite"} aria-atomic="true">
-        <p className="gallery-label text-gallery-bronze">{slide.label}</p>
-        <h1 className="mt-4 min-h-[3lh] max-w-[10ch] text-[clamp(2.65rem,4.6vw,4.4rem)] leading-[1.02] font-extrabold tracking-[-0.045em]">{slide.title}</h1>
-        <p className="mt-4 min-h-[3lh] max-w-[35ch] text-base leading-relaxed font-medium text-gallery-copy">{slide.description}</p>
+        <p className="gallery-kicker">{slide.label}</p>
+        <h1 className="mt-4 min-h-[3lh] max-w-[10ch] font-serif text-[clamp(2.65rem,4.6vw,4.4rem)] leading-[1.02] font-semibold tracking-tight">{slide.title.slice(0, lastWordStart)}<em className="text-gallery-green">{slide.title.slice(lastWordStart)}</em></h1>
+        <p className="mt-4 min-h-[3lh] max-w-[35ch] text-base leading-relaxed text-gallery-copy">{slide.description}</p>
         <Link href={slide.href} className="mt-5 inline-flex min-h-12 items-center gap-3 bg-masthead px-5 font-semibold text-white hover:underline">{slide.action}<span aria-hidden="true">→</span></Link>
       </div>
       <div role="group" aria-label="Carousel controls" className="mt-3 flex items-center gap-1">

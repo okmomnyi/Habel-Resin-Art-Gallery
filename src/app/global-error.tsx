@@ -4,7 +4,8 @@ import { ThemeScript } from "@/components/ThemeScript";
 import "./globals.css";
 
 export default function GlobalError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  return <html lang="en-KE" suppressHydrationWarning><head><ThemeScript/></head><body style={{ margin: 0, minHeight: "100vh", display: "grid", placeItems: "center", padding: "24px", fontFamily: "Arial, sans-serif", textAlign: "center" }}>
+  return <html lang="en-KE" suppressHydrationWarning><body style={{ margin: 0, minHeight: "100vh", display: "grid", placeItems: "center", padding: "24px", fontFamily: "Arial, sans-serif", textAlign: "center" }}>
+    <ThemeScript/>
     <main style={{ maxWidth: "520px" }}>
       <p className="gallery-label text-gallery-bronze">Habel · Original art</p>
       <h1 style={{ marginTop: "32px", fontFamily: "Georgia, serif", fontSize: "38px", fontWeight: 400 }}>We couldn’t load the store</h1>
