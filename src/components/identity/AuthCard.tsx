@@ -23,14 +23,18 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
     event.preventDefault();
     setMessage("");
     setError("");
-    setBusy(true);
     const form = new FormData(event.currentTarget);
     const payload: Record<string, string> = {};
-    for (const key of ["name", "email", "password"]) {
+    for (const key of ["name", "email", "password", ...(mode === "register" ? ["confirmPassword"] : [])]) {
       const value = form.get(key);
       if (typeof value === "string" && value.length) payload[key] = value;
     }
+    if (mode === "register" && payload.password !== payload.confirmPassword) {
+      setError("Your passwords do not match.");
+      return;
+    }
     if (mode === "reset") payload.token = token || String(form.get("token") ?? "");
+    setBusy(true);
     try {
       const response = await fetch(current.endpoint, {
         method: "POST",
@@ -68,6 +72,7 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
         {mode === "register" && <Field label="Full name" name="name" autoComplete="name" required minLength={2} maxLength={100} />}
         {(mode === "register" || mode === "login" || mode === "forgot") && <Field label="Email address" name="email" type="email" autoComplete="email" required maxLength={254} />}
         {(mode === "register" || mode === "login" || mode === "reset") && <Field label="Password" name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 12} maxLength={128} />}
+        {mode === "register" && <Field label="Confirm password" name="confirmPassword" type="password" autoComplete="new-password" required minLength={12} maxLength={128} />}
         {mode === "reset" && !token && <Field label="Secure link token" name="token" required minLength={32} maxLength={128} />}
         {mode === "reset" && token && <p className="text-xs text-muted">A secure link is ready. Confirm below to continue.</p>}
         {error && <p role="alert" className="text-sm text-status-error">{error}</p>}
