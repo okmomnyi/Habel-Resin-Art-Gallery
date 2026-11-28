@@ -1,4 +1,4 @@
-import { ConsentType, NotificationStatus, NotificationType } from "@prisma/client";
+import { ConsentType, NotificationStatus, NotificationType } from "@/generated/prisma";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { assertSameOrigin, jsonError } from "@/modules/identity/http";

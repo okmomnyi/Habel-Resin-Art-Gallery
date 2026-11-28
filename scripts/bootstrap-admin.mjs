@@ -1,6 +1,7 @@
 import { scrypt as scryptCallback, randomBytes } from "node:crypto";
 import { promisify } from "node:util";
-import { Prisma, PrismaClient, UserRole } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Prisma, PrismaClient, UserRole } from "../src/generated/prisma/index.js";
 
 const scrypt = promisify(scryptCallback);
 const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
@@ -16,7 +17,8 @@ if (!process.env.DATABASE_URL || !email || !name || !password || password.length
   process.exit(2);
 }
 
-const prisma = new PrismaClient();
+const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+const prisma = new PrismaClient({ adapter });
 try {
   const salt = randomBytes(16);
   const derived = await scrypt(password, salt, 64, { N: 32_768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });

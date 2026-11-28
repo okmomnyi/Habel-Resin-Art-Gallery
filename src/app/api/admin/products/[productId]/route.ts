@@ -4,7 +4,7 @@ import { productPatchSchema } from "@/modules/admin/schemas";
 import { archiveProduct, updateProduct } from "@/modules/admin/service";
 import { formatKes, parseKes } from "@/modules/orders/money";
 import { prisma } from "@/lib/db";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma";
 
 type Context = { params: Promise<{ productId: string }> };
 export async function GET(_request: Request, context: Context) {

@@ -1,4 +1,4 @@
-import { ExternalSalesChannel } from "@prisma/client";
+import { ExternalSalesChannel } from "@/generated/prisma";
 import { requireAdminActor } from "@/modules/admin/auth";
 import { adminJsonError, assertSameOrigin, readAdminJson, AdminError } from "@/modules/admin/http";
 import { externalSaleSchema } from "@/modules/admin/schemas";

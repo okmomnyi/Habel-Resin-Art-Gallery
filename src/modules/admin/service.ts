@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
-import { DiscountType, NotificationType, OrderStatus, PaymentStatus, Prisma, ProductType, QuotationStatus, ReturnReason, ReturnStatus } from "@prisma/client";
+import { DiscountType, NotificationType, OrderStatus, PaymentStatus, Prisma, ProductType, QuotationStatus, ReturnReason, ReturnStatus } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { adjustInventoryInTransaction, releaseStockInTransaction, type StockLine } from "@/modules/inventory/service";
 import { transitionOrder } from "@/modules/orders/state";

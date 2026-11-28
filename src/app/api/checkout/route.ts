@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { DiscountType, OrderStatus, PaymentStatus, Prisma, ProductType, UserRole } from "@prisma/client";
+import { DiscountType, OrderStatus, PaymentStatus, Prisma, ProductType, UserRole } from "@/generated/prisma";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { assertSameOrigin, jsonError } from "@/modules/identity/http";

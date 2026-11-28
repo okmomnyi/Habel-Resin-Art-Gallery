@@ -14,16 +14,21 @@ export function CartStateProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<CartLine[]>([]);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    try {
-      const saved: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]");
-      if (Array.isArray(saved)) setLines(saved.filter((line): line is CartLine => Boolean(
-        line && typeof line.productId === "string" && Number.isInteger(line.quantity) && line.quantity > 0 && line.quantity <= 99 &&
-        typeof line.name === "string" && typeof line.slug === "string" && typeof line.displayPrice === "string" &&
-        typeof line.availability === "string" && (line.imageUrl === null || typeof line.imageUrl === "string") &&
-        (line.productType === "READY_MADE" || line.productType === "MADE_TO_ORDER")
-      )));
-    } catch { window.localStorage.removeItem(STORAGE_KEY); }
-    setReady(true);
+    const timeout = window.setTimeout(() => {
+      let savedLines: CartLine[] = [];
+      try {
+        const saved: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]");
+        if (Array.isArray(saved)) savedLines = saved.filter((line): line is CartLine => Boolean(
+          line && typeof line.productId === "string" && Number.isInteger(line.quantity) && line.quantity > 0 && line.quantity <= 99 &&
+          typeof line.name === "string" && typeof line.slug === "string" && typeof line.displayPrice === "string" &&
+          typeof line.availability === "string" && (line.imageUrl === null || typeof line.imageUrl === "string") &&
+          (line.productType === "READY_MADE" || line.productType === "MADE_TO_ORDER")
+        ));
+      } catch { window.localStorage.removeItem(STORAGE_KEY); }
+      setLines(savedLines);
+      setReady(true);
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, []);
   useEffect(() => { if (ready) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(lines)); }, [lines, ready]);
   const add = useCallback((product: StoreProduct, quantity = 1) => setLines((current) => {

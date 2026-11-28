@@ -1,5 +1,5 @@
 import "server-only";
-import { PrivacyRequestStatus, PrivacyRequestType, Prisma } from "@prisma/client";
+import { PrivacyRequestStatus, PrivacyRequestType, Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { planPrivacyReview } from "./privacy-domain";
 

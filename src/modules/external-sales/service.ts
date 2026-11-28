@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ExternalSalesChannel, InventoryMovementType, InventoryReferenceType, Prisma, PrismaClient, ProductType } from "@prisma/client";
+import { ExternalSalesChannel, InventoryMovementType, InventoryReferenceType, Prisma, PrismaClient, ProductType } from "@/generated/prisma";
 import { formatKes, multiplyKes, parseKes } from "../orders/money";
 
 export interface ExternalSaleLineInput { productId: string; variantId?: string | null; quantity: number; unitPrice: string }

@@ -1,4 +1,4 @@
-import { OrderStatus, PaymentStatus, Prisma } from "@prisma/client";
+import { OrderStatus, PaymentStatus, Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { jsonError, assertSameOrigin } from "@/modules/identity/http";
 import { requireVerifiedCustomer } from "@/modules/identity/service";

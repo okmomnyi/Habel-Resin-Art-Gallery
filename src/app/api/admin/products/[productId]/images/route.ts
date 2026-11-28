@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireAdminActor } from "@/modules/admin/auth";

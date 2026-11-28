@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient, ShipmentStatus } from "@prisma/client";
+import { Prisma, PrismaClient, ShipmentStatus } from "@/generated/prisma";
 import { parseKes } from "../orders/money";
 import { ManualShipmentRecord } from "./contracts";
 

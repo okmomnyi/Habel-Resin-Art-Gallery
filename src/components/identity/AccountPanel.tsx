@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 
 type Account = { id: string; name: string; email: string; phone: string | null; emailVerifiedAt: string | null };
 type Address = {
@@ -9,6 +10,7 @@ type Address = {
 };
 
 export function AccountPanel({ account, initialAddresses }: { account: Account; initialAddresses: Address[] }) {
+  const router = useRouter();
   const [profile, setProfile] = useState(account);
   const [addresses, setAddresses] = useState(initialAddresses);
   const [message, setMessage] = useState("");
@@ -55,7 +57,7 @@ export function AccountPanel({ account, initialAddresses }: { account: Account; 
   }
 
   async function signOut() {
-    await submit("/api/auth/logout", "POST", undefined, () => window.location.assign("/"));
+    await submit("/api/auth/logout", "POST", undefined, () => router.replace("/"));
   }
 
   async function resendVerification() {

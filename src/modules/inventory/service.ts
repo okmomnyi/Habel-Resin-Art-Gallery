@@ -1,4 +1,4 @@
-import { InventoryMovementType, InventoryReferenceType, Prisma, PrismaClient, ProductType } from "@prisma/client";
+import { InventoryMovementType, InventoryReferenceType, Prisma, PrismaClient, ProductType } from "@/generated/prisma";
 import { inventorySelector } from "./domain";
 
 export interface StockLine { productId: string; variantId?: string | null; quantity: number; productType: ProductType; stockTrackingEnabled: boolean }

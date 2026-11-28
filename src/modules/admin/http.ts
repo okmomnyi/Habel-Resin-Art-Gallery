@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma";
 import { ZodError } from "zod";
 import { AuthorizationError } from "@/lib/security/authorization";
 import { IntegrationNotConfiguredError } from "@/modules/payments/contracts";

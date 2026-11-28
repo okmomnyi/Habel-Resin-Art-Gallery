@@ -1,4 +1,4 @@
-import { OrderStatus } from "@prisma/client";
+import { OrderStatus } from "@/generated/prisma";
 import { requireAdminActor } from "@/modules/admin/auth";
 import { adminJsonError } from "@/modules/admin/http";
 import { listAdminOrders } from "@/modules/admin/service";

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 
 type Mode = "register" | "login" | "forgot" | "reset" | "verify";
 
@@ -13,6 +14,7 @@ const config: Record<Mode, { title: string; description: string; endpoint: strin
 };
 
 export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
+  const router = useRouter();
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,11 +41,11 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
       const result = await response.json() as { data?: { requiresSecondFactor?: boolean }; message?: string; error?: { message?: string } };
       if (!response.ok) throw new Error(result.error?.message || "Please check your details and try again.");
       if (mode === "login" && result.data?.requiresSecondFactor) {
-        window.location.assign("/admin/mfa");
+        router.replace("/admin/mfa");
       } else if (mode === "login") {
         const requestedNext = new URLSearchParams(window.location.search).get("next");
         const next = requestedNext?.startsWith("/") && !requestedNext.startsWith("//") && !requestedNext.includes("\\") ? requestedNext : "/account";
-        window.location.assign(next);
+        router.replace(next);
       } else if (mode === "reset") {
         setMessage("Your password has been updated. You can now sign in.");
       } else if (mode === "verify") {

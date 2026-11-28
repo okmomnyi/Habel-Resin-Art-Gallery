@@ -1,4 +1,4 @@
-import { PrivacyRequestType } from "@prisma/client";
+import { PrivacyRequestType } from "@/generated/prisma";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { assertSameOrigin, jsonError } from "@/modules/identity/http";

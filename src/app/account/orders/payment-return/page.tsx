@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PaymentStatus } from "@prisma/client";
+import { PaymentStatus } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { getCurrentActor } from "@/modules/identity/service";
 

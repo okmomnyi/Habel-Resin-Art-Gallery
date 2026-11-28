@@ -1,6 +1,6 @@
 import "server-only";
 
-import { NotificationStatus, NotificationType } from "@prisma/client";
+import { NotificationStatus, NotificationType } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 
 type EmailMessage = {

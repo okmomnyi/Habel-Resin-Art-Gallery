@@ -1,4 +1,4 @@
-import { OrderStatus, PaymentMethod, PaymentProvider as PaymentProviderKind, PaymentStatus, Prisma, PrismaClient, ProductType } from "@prisma/client";
+import { OrderStatus, PaymentMethod, PaymentProvider as PaymentProviderKind, PaymentStatus, Prisma, PrismaClient, ProductType } from "@/generated/prisma";
 import { consumeReservationInTransaction, releaseStockInTransaction, StockLine } from "../inventory/service";
 import { parseKes } from "../orders/money";
 import { IntegrationNotConfiguredError, PaymentProvider, VerifiedPaymentEvent } from "./contracts";

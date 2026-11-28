@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { enforceRateLimit, type RateLimitStore } from "@/lib/security/rate-limit";
 

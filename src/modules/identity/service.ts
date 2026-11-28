@@ -1,7 +1,7 @@
 import "server-only";
 
 import { cookies } from "next/headers";
-import { AdminFactorType, NotificationType, Prisma, UserRole } from "@prisma/client";
+import { AdminFactorType, NotificationType, Prisma, UserRole } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { AuthorizationError, requireCustomer, type Actor } from "@/lib/security/authorization";
 import { newOpaqueToken, hashPassword, sha256, verifyPassword } from "./crypto";

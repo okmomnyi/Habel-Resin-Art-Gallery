@@ -1,4 +1,4 @@
-import { OrderStatus, PaymentStatus, ShipmentStatus, Prisma } from "@prisma/client";
+import { OrderStatus, PaymentStatus, ShipmentStatus, Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { releaseStockInTransaction, type StockLine } from "@/modules/inventory/service";
 

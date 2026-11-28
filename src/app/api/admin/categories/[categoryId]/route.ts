@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma";
 import { requireAdminActor } from "@/modules/admin/auth";
 import { adminJsonError, assertSameOrigin, readAdminJson } from "@/modules/admin/http";
 import { categoryPatchSchema } from "@/modules/admin/schemas";

@@ -2,10 +2,12 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 type Status = { secondFactorVerified: boolean; needsEnrollment: boolean; passwordVerificationFresh: boolean };
 
 export function AdminMfaPanel() {
+  const router = useRouter();
   const [status, setStatus] = useState<Status | null>(null);
   const [secret, setSecret] = useState("");
   const [otpauth, setOtpauth] = useState("");
@@ -16,20 +18,24 @@ export function AdminMfaPanel() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function refreshStatus() {
-    const response = await fetch("/api/auth/admin/mfa/status", { cache: "no-store" });
-    const result = await response.json() as { data?: Status; error?: { message?: string } };
-    if (!response.ok || !result.data) throw new Error(result.error?.message || "Administrator verification session is unavailable.");
-    setStatus(result.data);
-  }
-
   useEffect(() => {
-    void refreshStatus().catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load security status."));
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch("/api/auth/admin/mfa/status", { cache: "no-store", signal: controller.signal });
+        const result = await response.json() as { data?: Status; error?: { message?: string } };
+        if (!response.ok || !result.data) throw new Error(result.error?.message || "Administrator verification session is unavailable.");
+        if (!controller.signal.aborted) setStatus(result.data);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load security status.");
+      }
+    })();
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    if (status?.secondFactorVerified && !recoveryCodes) window.location.assign("/admin");
-  }, [status, recoveryCodes]);
+    if (status?.secondFactorVerified && !recoveryCodes) router.replace("/admin");
+  }, [status, recoveryCodes, router]);
 
   async function perform(url: string, body?: unknown) {
     setBusy(true); setError(""); setMessage("");
@@ -66,7 +72,7 @@ export function AdminMfaPanel() {
       return;
     }
     const result = await perform("/api/auth/admin/mfa/challenge", { code });
-    if (result?.data) window.location.assign("/admin");
+    if (result?.data) router.replace("/admin");
   }
 
   return (
@@ -103,12 +109,12 @@ export function AdminMfaPanel() {
         <div className="mt-4 grid grid-cols-2 gap-2 font-mono text-sm">{recoveryCodes.map((recovery) => <code key={recovery} className="bg-white px-2 py-1">{recovery}</code>)}</div>
         <button onClick={() => void navigator.clipboard?.writeText(recoveryCodes.join("\n"))} className="mt-4 text-xs underline underline-offset-4">Copy recovery codes</button>
         <label className="mt-4 flex items-start gap-2 text-xs leading-5"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} className="mt-1"/>I saved these codes somewhere secure.</label>
-        <button disabled={!acknowledged} onClick={() => window.location.assign("/admin")} className="mt-4 bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-white disabled:opacity-50">Continue to administration</button>
+        <button disabled={!acknowledged} onClick={() => router.replace("/admin")} className="mt-4 bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-white disabled:opacity-50">Continue to administration</button>
       </div>}
 
       {error && <p role="alert" className="mt-5 text-sm text-red-700">{error}</p>}
       {message && <p role="status" className="mt-5 text-sm text-sage">{message}</p>}
-      <button onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => window.location.assign("/auth/login"))} className="mt-7 text-xs underline underline-offset-4">Sign out</button>
+      <button onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => router.replace("/auth/login"))} className="mt-7 text-xs underline underline-offset-4">Sign out</button>
     </section>
   );
 }
