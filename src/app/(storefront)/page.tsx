@@ -4,6 +4,7 @@ import { ArtworkPlaceholder } from "@/components/storefront/ArtworkPlaceholder";
 import { ProductCard } from "@/components/storefront/ProductCard";
 import { NewsletterForm } from "@/components/storefront/NewsletterForm";
 import { getFeaturedPublicProducts, getPublicCollections } from "@/modules/catalog/storefront";
+import { siteMedia } from "@/modules/storage/site-media";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export default async function HomePage() {
           <p className="mt-12 border-l border-[#b49a70] pl-4 text-xs leading-6 text-[#77766f]">A small studio creating one thoughtful piece at a time.</p>
         </div>
         <div className="order-1 aspect-[1.06/1] min-h-[310px] md:order-2 md:aspect-[.92/1]">
-          <ArtworkPlaceholder className="h-full" label="Hero artwork image placeholder — replace with approved studio photography" index={1} />
+          <Image src={siteMedia.hero} alt="Sample floral resin artwork with preserved flowers sealed beneath a glossy clear finish" fill priority unoptimized sizes="(max-width: 768px) 100vw, 48vw" className="object-cover" />
         </div>
       </section>
 
@@ -54,14 +55,14 @@ export default async function HomePage() {
 
       <section className="bg-[#e9e5dc]">
         <div className="mx-auto grid max-w-[1440px] items-center gap-10 px-5 py-16 sm:px-8 md:grid-cols-2 md:gap-16 md:px-12 md:py-24 lg:px-16">
-          <div className="aspect-[1.2/1]"><ArtworkPlaceholder className="h-full" label="Studio portrait placeholder — replace with artist photograph" index={3}/></div>
+          <div className="relative aspect-[1.2/1] overflow-hidden"><Image src={siteMedia.studio} alt="A maker pouring clear resin over a blue circular artwork" fill unoptimized sizes="(max-width: 768px) 100vw, 48vw" className="object-cover" /></div>
           <div className="max-w-lg"><p className="text-[10px] uppercase tracking-[0.2em] text-[#8c7452]">A studio, a material, a point of view</p><h2 className="mt-4 font-[family-name:var(--font-display)] text-5xl leading-[1.02] tracking-[-0.03em] text-[#252923]">Made by hand.<br/><em>Meant to be lived with.</em></h2><p className="mt-6 text-sm leading-7 text-[#64645e]">We work with resin for its ability to capture light, colour and movement—then let each piece find its own character. Every work begins in our Kenyan studio and carries the marks of the hands that made it.</p><Link href="/our-story" className="mt-7 inline-flex border-b border-[#b49a70] pb-2 text-[10px] uppercase tracking-[0.13em]">Discover our story <span className="ml-5" aria-hidden="true">↗</span></Link></div>
         </div>
       </section>
 
       <section className="mx-auto grid max-w-[1440px] items-center gap-8 px-5 py-20 sm:px-8 md:grid-cols-[.9fr_1.1fr] md:px-12 md:py-28 lg:px-16">
         <div className="order-2 md:order-1"><p className="text-[10px] uppercase tracking-[0.2em] text-[#8c7452]">A piece that begins with you</p><h2 className="mt-4 font-[family-name:var(--font-display)] text-5xl leading-[1.02] text-[#252923]">Your idea,<br/><em>made tangible.</em></h2><p className="mt-5 max-w-md text-sm leading-7 text-[#64645e]">Share the colours, dimensions and feeling you have in mind. We’ll talk through the possibilities and prepare a clear, considered quotation.</p><Link href="/custom-artwork" className="mt-7 inline-flex min-h-12 items-center bg-[#252923] px-6 text-[10px] uppercase tracking-[0.15em] text-white hover:bg-[#41463e]">Start a custom request</Link></div>
-        <div className="order-1 aspect-[1.16/1] md:order-2"><ArtworkPlaceholder className="h-full" label="Custom artwork image placeholder" index={2}/></div>
+        <div className="order-1 relative aspect-[1.16/1] overflow-hidden md:order-2"><Image src={siteMedia.custom} alt="Pressed flower artwork displayed in a simple wooden frame" fill unoptimized sizes="(max-width: 768px) 100vw, 48vw" className="object-cover" /></div>
       </section>
 
       <section className="border-y border-[#e5e0d7] bg-white/60">

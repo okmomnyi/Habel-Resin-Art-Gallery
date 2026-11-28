@@ -1,7 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { IntegrationNotConfiguredError } from "../payments/contracts.ts";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -37,18 +36,25 @@ export function imagePublicUrl(storageKey: string) {
   return `${publicBaseUrl}/${storageKey.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-export async function createProductImageUploadSignature(productId: string, contentType: string) {
+export function prepareProductImageUpload(productId: string, contentType: string) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(productId) || !Object.hasOwn(MIME_TO_EXTENSION, contentType)) throw new Error("IMAGE_UPLOAD_TYPE_INVALID");
   const extension = MIME_TO_EXTENSION[contentType as ImageMimeType];
   const storageKey = `products/${productId}/${randomBytes(16).toString("hex")}.${extension}`;
+  config();
+  return { storageKey, imageUrl: imagePublicUrl(storageKey), contentType, maxBytes: MAX_IMAGE_BYTES };
+}
+
+export async function uploadProductImage(productId: string, storageKey: string, contentType: string, bytes: Uint8Array) {
+  if (!Object.hasOwn(MIME_TO_EXTENSION, contentType)) throw new Error("IMAGE_UPLOAD_TYPE_INVALID");
+  validateProductImageObject(productId, storageKey, bytes.byteLength, contentType, bytes);
   const { bucket } = config();
-  const uploadUrl = await getSignedUrl(client(), new PutObjectCommand({
+  await client().send(new PutObjectCommand({
     Bucket: bucket,
     Key: storageKey,
+    Body: bytes,
     ContentType: contentType,
     CacheControl: "public, max-age=31536000, immutable",
-  }), { expiresIn: 300, signableHeaders: new Set(["content-type"]) });
-  return { uploadUrl, storageKey, imageUrl: imagePublicUrl(storageKey), contentType, expiresIn: 300, maxBytes: MAX_IMAGE_BYTES };
+  }));
 }
 
 export function detectImageMime(bytes: Uint8Array): ImageMimeType | null {

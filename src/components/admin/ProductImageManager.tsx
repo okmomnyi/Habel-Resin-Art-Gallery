@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useState, type FormEvent } from "react";
 
 type ProductImage = { id: string; imageUrl: string; altText: string; isPrimary: boolean; displayOrder: number };
-type SignedUpload = { uploadUrl: string; storageKey: string; imageUrl: string; contentType: string; expiresIn: number; maxBytes: number };
+type SignedUpload = { storageKey: string; imageUrl: string; contentType: string; maxBytes: number };
 
 export function ProductImageManager({ productId, initialImages }: { productId: string; initialImages: ProductImage[] }) {
   const [images, setImages] = useState(initialImages);
@@ -28,8 +28,10 @@ export function ProductImageManager({ productId, initialImages }: { productId: s
       if (!signedResponse.ok || !signedJson.data) throw new Error(signedJson.error?.message || "Could not prepare secure image upload.");
       const signed = signedJson.data;
       if (file.size > signed.maxBytes) throw new Error("Choose an image up to 8 MB.");
-      const uploadedResponse = await fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": signed.contentType }, body: file });
-      if (!uploadedResponse.ok) throw new Error("Image upload did not complete. Check the R2 bucket CORS configuration and try again.");
+      const uploadUrl = new URLSearchParams({ productId, storageKey: signed.storageKey });
+      const uploadedResponse = await fetch(`/api/admin/uploads?${uploadUrl}`, { method: "POST", headers: { "Content-Type": signed.contentType }, body: file });
+      const uploadResult = await uploadedResponse.json() as { error?: { message?: string } };
+      if (!uploadedResponse.ok) throw new Error(uploadResult.error?.message || "Image upload did not complete. Please try again.");
       const saveResponse = await fetch(`/api/admin/products/${productId}/images`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ storageKey: signed.storageKey, altText, isPrimary }) });
       const saved = await saveResponse.json() as { data?: ProductImage; error?: { message?: string } };
       if (!saveResponse.ok || !saved.data) throw new Error(saved.error?.message || "Image uploaded but could not be attached to the product.");
