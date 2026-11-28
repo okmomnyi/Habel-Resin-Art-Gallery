@@ -12,12 +12,12 @@ export function CustomRequestForm() {
     catch (error) { setMessage(error instanceof Error ? error.message : "Could not submit your request."); }
     finally { setBusy(false); }
   }
-  return <form onSubmit={submit} className="grid gap-4 border border-border bg-white p-5 md:p-7">
+  return <form onSubmit={submit} className="grid gap-4 border border-border bg-surface p-5 md:p-7">
     <div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-1.5 text-xs">Artwork type<input name="artworkType" required maxLength={100} placeholder="Resin wall art" className="border border-border px-3 py-2 text-sm"/></label><label className="grid gap-1.5 text-xs">Preferred dimensions<input name="preferredDimensions" maxLength={200} placeholder="Approx. 60 × 90 cm" className="border border-border px-3 py-2 text-sm"/></label></div>
     <label className="grid gap-1.5 text-xs">Tell us about the piece<textarea name="description" required minLength={15} maxLength={5000} className="min-h-32 border border-border px-3 py-2 text-sm"/></label>
     <div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-1.5 text-xs">Colours or palette<input name="preferredColours" maxLength={300} className="border border-border px-3 py-2 text-sm"/></label><label className="grid gap-1.5 text-xs">Delivery location<input name="deliveryLocation" required maxLength={300} placeholder="Town and county" className="border border-border px-3 py-2 text-sm"/></label></div>
     <div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-1.5 text-xs">Budget from (KES)<input name="budgetMin" inputMode="decimal" pattern="^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$" className="border border-border px-3 py-2 text-sm"/></label><label className="grid gap-1.5 text-xs">Budget up to (KES)<input name="budgetMax" inputMode="decimal" pattern="^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$" className="border border-border px-3 py-2 text-sm"/></label></div>
     <label className="grid gap-1.5 text-xs">Additional notes<textarea name="additionalNotes" maxLength={2000} className="min-h-20 border border-border px-3 py-2 text-sm"/></label>
-    <p className="text-xs leading-5 text-muted">Reference image uploads will be available after private file storage is configured.</p><button disabled={busy} className="w-fit bg-charcoal px-6 py-3 text-xs uppercase tracking-[0.13em] text-white disabled:opacity-50">{busy ? "Sending…" : "Send custom request"}</button><p role="status" className="min-h-5 text-sm text-muted">{message}</p>
+    <p className="text-xs leading-5 text-muted">Reference image uploads will be available after private file storage is configured.</p><button disabled={busy} className="w-fit bg-charcoal px-6 py-3 text-xs uppercase tracking-[0.13em] text-on-action disabled:opacity-50">{busy ? "Sending…" : "Send custom request"}</button><p role="status" className="min-h-5 text-sm text-muted">{message}</p>
   </form>;
 }

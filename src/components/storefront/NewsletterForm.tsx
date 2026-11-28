@@ -29,8 +29,8 @@ export function NewsletterForm() {
   }
 
   return <form onSubmit={submit} className="flex flex-col gap-3">
-    <div className="flex flex-col gap-3 sm:flex-row"><label className="sr-only" htmlFor="newsletter-email">Email address</label><input id="newsletter-email" name="email" type="email" required maxLength={254} placeholder="Your email address" className="h-12 min-w-0 flex-1 border border-[#d8d3c9] bg-transparent px-4 text-sm outline-none placeholder:text-[#99968e] focus:border-[#789a94]"/><button disabled={busy} type="submit" className="h-12 bg-[#252923] px-6 text-[10px] uppercase tracking-[0.13em] text-white hover:bg-[#41463e] disabled:opacity-50">{busy ? "Saving…" : "Subscribe"}</button></div>
-    <label className="flex items-start gap-2 text-[10px] leading-5 text-[#77766f]"><input type="checkbox" name="consent" value="true" required className="mt-1 accent-[#252923]"/>I agree to receive occasional marketing emails. I can unsubscribe at any time.</label>
-    {error && <p role="alert" className="text-xs text-red-700">{error}</p>}{message && <p role="status" className="text-xs text-[#55756e]">{message}</p>}
+    <div className="flex flex-col gap-3 sm:flex-row"><label className="sr-only" htmlFor="newsletter-email">Email address</label><input id="newsletter-email" name="email" type="email" required maxLength={254} placeholder="Your email address" className="min-h-12 min-w-0 flex-1 border border-gallery-secondary bg-surface px-4 text-base placeholder:text-gallery-secondary"/><button disabled={busy} type="submit" className="gallery-button">{busy ? "Saving…" : "Subscribe"}</button></div>
+    <label className="flex items-start gap-2 text-sm leading-6 text-gallery-copy"><input type="checkbox" name="consent" value="true" required className="mt-1.5 size-4 shrink-0 accent-gallery-green"/>I agree to receive occasional marketing emails. I can unsubscribe at any time.</label>
+    {error && <p role="alert" className="text-sm text-status-error">{error}</p>}{message && <p role="status" className="text-sm text-gallery-green">{message}</p>}
   </form>;
 }

@@ -61,19 +61,19 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
   }
 
   return (
-    <section className="w-full max-w-md border border-border bg-white p-7 sm:p-10">
-      <p className="text-[10px] uppercase tracking-[0.22em] text-sage">Atelier · Customer account</p>
-      <h1 className="mt-4 font-serif text-4xl">{current.title}</h1>
-      <p className="mt-3 text-sm leading-6 text-muted">{current.description}</p>
+    <section className="w-full max-w-md border border-border bg-surface p-7 sm:p-10">
+      <p className="gallery-kicker">Habel · Customer account</p>
+      <h1 className="mt-4 font-serif text-4xl font-semibold">{current.title}</h1>
+      <p className="mt-3 leading-7 text-gallery-copy">{current.description}</p>
       <form onSubmit={submit} className="mt-8 space-y-5">
         {mode === "register" && <Field label="Full name" name="name" autoComplete="name" required minLength={2} maxLength={100} />}
         {(mode === "register" || mode === "login" || mode === "forgot") && <Field label="Email address" name="email" type="email" autoComplete="email" required maxLength={254} />}
         {(mode === "register" || mode === "login" || mode === "reset") && <Field label="Password" name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 12} maxLength={128} />}
         {(mode === "verify" || mode === "reset") && !token && <Field label="Secure link token" name="token" required minLength={32} maxLength={128} />}
         {(mode === "verify" || mode === "reset") && token && <p className="text-xs text-muted">A secure link is ready. Confirm below to continue.</p>}
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {error && <p role="alert" className="text-sm text-status-error">{error}</p>}
         {message && <p role="status" className="text-sm leading-6 text-charcoal">{message}</p>}
-        <button disabled={busy} className="w-full bg-charcoal px-5 py-3.5 text-xs uppercase tracking-[0.14em] text-white transition-colors hover:bg-[#41463e] disabled:opacity-60">{busy ? "Please wait…" : current.button}</button>
+        <button disabled={busy} className="gallery-button w-full">{busy ? "Please wait…" : current.button}</button>
       </form>
     </section>
   );
@@ -81,5 +81,5 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
 
 function Field(props: { label: string; name: string; type?: string; autoComplete?: string; required?: boolean; minLength?: number; maxLength?: number }) {
   const { label, name, ...inputProps } = props;
-  return <label className="block text-xs text-charcoal">{label}<input {...inputProps} name={name} className="mt-2 h-12 w-full border border-border bg-white px-3 text-sm outline-none transition-colors focus:border-sage" /></label>;
+  return <label className="block text-sm font-semibold text-charcoal">{label}<input {...inputProps} name={name} className="mt-2 block h-12 w-full border border-frame bg-surface px-3 text-base font-normal" /></label>;
 }

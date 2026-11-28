@@ -76,14 +76,14 @@ export function AdminMfaPanel() {
   }
 
   return (
-    <section className="w-full max-w-xl border border-border bg-white p-7 sm:p-10">
+    <section className="w-full max-w-xl border border-border bg-surface p-7 sm:p-10">
       <p className="text-[10px] uppercase tracking-[0.22em] text-sage">Protected administration</p>
       <h1 className="mt-4 font-serif text-4xl">{status?.needsEnrollment ? "Set up your authenticator" : "Verify your sign-in"}</h1>
       <p className="mt-3 text-sm leading-6 text-muted">{status?.needsEnrollment
         ? "Connect an authenticator app to your administrator account. Keep this page private while the setup code is visible."
         : "Enter the current six-digit code from your authenticator, or one unused recovery code."}</p>
 
-      {status?.needsEnrollment && !secret && <button onClick={() => void startEnrollment()} disabled={busy || !status.passwordVerificationFresh} className="mt-7 bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-white disabled:opacity-50">{busy ? "Preparing…" : "Begin setup"}</button>}
+      {status?.needsEnrollment && !secret && <button onClick={() => void startEnrollment()} disabled={busy || !status.passwordVerificationFresh} className="mt-7 bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-on-action disabled:opacity-50">{busy ? "Preparing…" : "Begin setup"}</button>}
       {status?.needsEnrollment && !status.passwordVerificationFresh && !secret && <p className="mt-4 text-sm text-muted">For security, sign in again before enrolling an authenticator.</p>}
       {status?.needsEnrollment && !status.passwordVerificationFresh && !secret && <Link href="/auth/login" className="mt-3 inline-block text-sm underline underline-offset-4">Sign in again</Link>}
 
@@ -93,26 +93,26 @@ export function AdminMfaPanel() {
         <p className="text-xs leading-5 text-muted">Or enter this setup URI manually:</p>
         <p className="break-all font-mono text-[11px] leading-5 text-muted">{otpauth}</p>
         <form onSubmit={submitCode} className="space-y-4">
-          <label className="block text-xs">Enter the app’s six-digit code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} className="mt-2 h-12 w-full border border-border bg-white px-3 font-mono text-lg tracking-[0.3em]"/></label>
-          <button disabled={busy || code.length !== 6} className="bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-white disabled:opacity-50">Confirm and enable MFA</button>
+          <label className="block text-xs">Enter the app’s six-digit code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} className="mt-2 h-12 w-full border border-border bg-surface px-3 font-mono text-lg tracking-[0.3em]"/></label>
+          <button disabled={busy || code.length !== 6} className="bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-on-action disabled:opacity-50">Confirm and enable MFA</button>
         </form>
       </div>}
 
       {status && !status.needsEnrollment && <form onSubmit={submitCode} className="mt-7 space-y-4">
         <label className="block text-xs">Authenticator or recovery code<input required minLength={6} maxLength={32} autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.toUpperCase().slice(0, 32))} className="mt-2 h-12 w-full border border-border px-3 font-mono text-lg tracking-wider"/></label>
-        <button disabled={busy || code.length < 6} className="bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-white disabled:opacity-50">{busy ? "Verifying…" : "Verify and continue"}</button>
+        <button disabled={busy || code.length < 6} className="bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-on-action disabled:opacity-50">{busy ? "Verifying…" : "Verify and continue"}</button>
       </form>}
 
-      {recoveryCodes && <div className="mt-6 border border-[#b49a70] bg-[#fbf8f1] p-5">
+      {recoveryCodes && <div className="mt-6 border border-gold bg-ivory p-5">
         <h2 className="font-serif text-2xl">Recovery codes</h2>
         <p className="mt-2 text-xs leading-5">Each code works once. Save them in a secure password manager. Closing this page means they cannot be viewed again.</p>
-        <div className="mt-4 grid grid-cols-2 gap-2 font-mono text-sm">{recoveryCodes.map((recovery) => <code key={recovery} className="bg-white px-2 py-1">{recovery}</code>)}</div>
+        <div className="mt-4 grid grid-cols-2 gap-2 font-mono text-sm">{recoveryCodes.map((recovery) => <code key={recovery} className="bg-surface px-2 py-1">{recovery}</code>)}</div>
         <button onClick={() => void navigator.clipboard?.writeText(recoveryCodes.join("\n"))} className="mt-4 text-xs underline underline-offset-4">Copy recovery codes</button>
         <label className="mt-4 flex items-start gap-2 text-xs leading-5"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} className="mt-1"/>I saved these codes somewhere secure.</label>
-        <button disabled={!acknowledged} onClick={() => router.replace("/admin")} className="mt-4 bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-white disabled:opacity-50">Continue to administration</button>
+        <button disabled={!acknowledged} onClick={() => router.replace("/admin")} className="mt-4 bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-on-action disabled:opacity-50">Continue to administration</button>
       </div>}
 
-      {error && <p role="alert" className="mt-5 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="mt-5 text-sm text-status-error">{error}</p>}
       {message && <p role="status" className="mt-5 text-sm text-sage">{message}</p>}
       <button onClick={() => void fetch("/api/auth/logout", { method: "POST" }).then(() => router.replace("/auth/login"))} className="mt-7 text-xs underline underline-offset-4">Sign out</button>
     </section>

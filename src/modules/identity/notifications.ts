@@ -2,6 +2,7 @@ import "server-only";
 
 import { NotificationStatus, NotificationType } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
+import { postBrevoEmail } from "@/modules/communications/brevo";
 
 type EmailMessage = {
   to: string;
@@ -35,16 +36,8 @@ export async function sendIdentityEmail(message: EmailMessage): Promise<"sent" |
   }
 
   try {
-    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: { "api-key": apiKey, "content-type": "application/json" },
-      body: JSON.stringify({
-        sender: { email: senderEmail, name: senderName },
-        to: [{ email: message.to }],
-        subject: message.subject,
-        htmlContent: message.html,
-      }),
-      signal: AbortSignal.timeout(8_000),
+    const response = await postBrevoEmail({ apiKey, email: senderEmail, name: senderName }, {
+      to: message.to, subject: message.subject, htmlContent: message.html,
     });
     if (!response.ok) {
       await prisma.notificationLog.update({

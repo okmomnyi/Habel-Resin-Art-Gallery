@@ -96,12 +96,12 @@ export async function getPublicProductBySlug(slug: string) {
   };
 }
 
-export async function getPublicCollections(): Promise<StoreCollection[]> {
+export async function getPublicCollections(take?: number): Promise<StoreCollection[]> {
   const categories = await prisma.category.findMany({
     where: { isActive: true, products: { some: { isPublished: true, deletedAt: null } } },
     include: { products: { where: { isPublished: true, deletedAt: null }, include: { images: { orderBy: { displayOrder: "asc" } } }, take: 1 } },
     orderBy: { displayOrder: "asc" },
-    take: 3,
+    take,
   });
   return categories.map((category) => ({ name: category.name, description: category.description ?? "Explore the work in this collection.", slug: category.slug, imageUrl: category.imageUrl ?? category.products[0]?.images[0]?.imageUrl ?? null }));
 }
