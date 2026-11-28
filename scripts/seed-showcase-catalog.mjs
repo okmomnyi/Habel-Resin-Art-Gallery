@@ -64,12 +64,12 @@ try {
   for (const item of catalog) {
     const photo = photos[item.product.photo];
     const imageKey = `site/pexels-${item.product.photo === "pressed" ? "pressed-flower-art" : item.product.photo === "floral" ? "floral-tray" : "resin-tray"}.jpg`;
-    const imageUrl = `${publicBase}/${imageKey}`;
+    const categoryImageUrl = `${publicBase}/${imageKey}`;
     const existed = await prisma.category.findUnique({ where: { slug: item.category.slug }, select: { id: true } });
     const category = await prisma.category.upsert({
       where: { slug: item.category.slug },
-      create: { ...item.category, imageUrl, imageAlt: `Sample ${photo.description}; Pexels photo by ${photo.author}.`, isActive: true },
-      update: { ...item.category, imageUrl, imageAlt: `Sample ${photo.description}; Pexels photo by ${photo.author}.`, isActive: true },
+      create: { ...item.category, imageUrl: categoryImageUrl, imageAlt: `Sample ${photo.description}; Pexels photo by ${photo.author}.`, isActive: true },
+      update: { ...item.category, imageUrl: categoryImageUrl, imageAlt: `Sample ${photo.description}; Pexels photo by ${photo.author}.`, isActive: true },
     });
     if (!existed) await prisma.auditLog.create({ data: { actorId: admin.id, action: "CATEGORY_CREATED", entityType: "Category", entityId: category.id, afterData: { name: category.name, slug: category.slug, showcaseSample: true } } });
     categoryRecords.set(item.category.slug, category);
