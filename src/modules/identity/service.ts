@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { AuthorizationError, requireCustomer, type Actor } from "@/lib/security/authorization";
 import { newOpaqueToken, hashPassword, sha256, verifyPassword } from "./crypto";
 import { identityEmailTemplate, sendIdentityEmail } from "./notifications";
+import { emailVerificationUrl } from "./verification-link";
 import { decryptTotpSecret, encryptTotpSecret, findTotpCounter, generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, matchesRecoveryCode, totpUri } from "./mfa";
 
 const SESSION_COOKIE = "__Host-resin_session";
@@ -118,7 +119,10 @@ export async function registerUser(input: { name: string; email: string; passwor
   const email = normalizeEmail(input.email);
   const passwordHash = await hashPassword(input.password);
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) return { accepted: true as const };
+  if (existing) {
+    if (!existing.emailVerifiedAt) await requestEmailVerification(email);
+    return { accepted: true as const };
+  }
 
   const rawToken = newOpaqueToken();
   const expiresAt = new Date(Date.now() + VERIFICATION_HOURS * 60 * 60 * 1000);
@@ -139,15 +143,13 @@ export async function registerUser(input: { name: string; email: string; passwor
     }
     throw error;
   }
-  const baseUrl = appUrl();
-  const url = new URL("/api/auth/verify-email", baseUrl);
-  url.searchParams.set("token", rawToken);
+  const url = emailVerificationUrl(appUrl(), rawToken);
   await sendIdentityEmail({
     to: email,
     userId: user.id,
     type: NotificationType.ACCOUNT_VERIFICATION,
-    subject: "Verify your Atelier account",
-    html: identityEmailTemplate("Verify your email", "Confirm your email address to activate your account.", url.toString()),
+    subject: "Activate your Habel Resin Art Gallery account",
+    html: identityEmailTemplate("Activate your account", "Confirm your email address to activate your Habel Resin Art Gallery account.", url, "Activate my account"),
   });
   return { accepted: true as const };
 }
@@ -179,14 +181,13 @@ export async function requestEmailVerification(emailInput: string) {
     prisma.verificationToken.updateMany({ where: { email, purpose: TOKEN_PURPOSE_VERIFY, consumedAt: null }, data: { consumedAt: new Date() } }),
     prisma.verificationToken.create({ data: { email, purpose: TOKEN_PURPOSE_VERIFY, tokenHash: sha256(rawToken), expiresAt } }),
   ]);
-  const url = new URL("/api/auth/verify-email", appUrl());
-  url.searchParams.set("token", rawToken);
+  const url = emailVerificationUrl(appUrl(), rawToken);
   const emailDelivery = await sendIdentityEmail({
     to: email,
     userId: user.id,
     type: NotificationType.ACCOUNT_VERIFICATION,
-    subject: "Verify your Atelier account",
-    html: identityEmailTemplate("Verify your email", "Confirm your email address to activate your account.", url.toString()),
+    subject: "Activate your Habel Resin Art Gallery account",
+    html: identityEmailTemplate("Activate your account", "Confirm your email address to activate your Habel Resin Art Gallery account.", url, "Activate my account"),
   });
   return { accepted: true as const, emailDelivery };
 }
@@ -397,7 +398,7 @@ export async function requestPasswordReset(emailInput: string) {
     to: email,
     userId: user.id,
     type: NotificationType.PASSWORD_RESET,
-    subject: "Reset your Atelier password",
+    subject: "Reset your Habel Resin Art Gallery password",
     html: identityEmailTemplate("Reset your password", "Use this link within 30 minutes to choose a new password.", url.toString()),
   });
   return { accepted: true as const, emailDelivery };

@@ -40,8 +40,8 @@ export function generateTotpSecret(): string {
 }
 
 export function totpUri(secret: string, accountName: string): string {
-  const label = encodeURIComponent(`Atelier:${accountName}`);
-  const query = new URLSearchParams({ secret, issuer: "Atelier", algorithm: "SHA1", digits: "6", period: "30" });
+  const label = encodeURIComponent(`Habel Resin Art Gallery:${accountName}`);
+  const query = new URLSearchParams({ secret, issuer: "Habel Resin Art Gallery", algorithm: "SHA1", digits: "6", period: "30" });
   return `otpauth://totp/${label}?${query.toString()}`;
 }
 

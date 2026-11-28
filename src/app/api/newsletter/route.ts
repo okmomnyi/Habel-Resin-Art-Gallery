@@ -88,10 +88,10 @@ export async function POST(request: Request) {
         method: "POST",
         headers: { "api-key": apiKey!, "content-type": "application/json" },
         body: JSON.stringify({
-          sender: { email: process.env.BREVO_SENDER_EMAIL, name: process.env.BREVO_SENDER_NAME || "Atelier" },
+          sender: { email: process.env.BREVO_SENDER_EMAIL, name: process.env.BREVO_SENDER_NAME || "Habel Resin Art Gallery" },
           to: [{ email }],
           subject: "Studio notes subscription",
-          htmlContent: `<html><body style="background:#f5f1e9;color:#252923;font-family:Arial,sans-serif"><main style="max-width:560px;margin:40px auto;padding:36px;background:#fff"><p style="color:#789a94;letter-spacing:.15em;text-transform:uppercase;font-size:11px">Atelier · Kenya</p><h1 style="font-family:Georgia,serif;font-weight:400">You’re subscribed.</h1><p style="line-height:1.7">Thanks for asking to receive occasional studio notes. You can unsubscribe at any time.</p><p><a href="${unsubscribeUrl.toString()}" style="color:#252923">Unsubscribe from studio notes</a></p></main></body></html>`,
+          htmlContent: `<html><body style="background:#f5f1e9;color:#252923;font-family:Arial,sans-serif"><main style="max-width:560px;margin:40px auto;padding:36px;background:#fff"><p style="color:#789a94;letter-spacing:.15em;text-transform:uppercase;font-size:11px">Habel Resin Art Gallery · Kenya</p><h1 style="font-family:Georgia,serif;font-weight:400">You’re subscribed.</h1><p style="line-height:1.7">Thanks for asking to receive occasional studio notes. You can unsubscribe at any time.</p><p><a href="${unsubscribeUrl.toString()}" style="color:#252923">Unsubscribe from studio notes</a></p></main></body></html>`,
         }),
         signal: AbortSignal.timeout(8_000),
       });
