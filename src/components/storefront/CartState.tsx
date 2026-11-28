@@ -5,6 +5,7 @@ import Image from "next/image";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { StoreProduct } from "./types";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
+import { GalleryIcon } from "@/components/GalleryIcon";
 
 type CartLine = { productId: string; quantity: number; slug: string; name: string; displayPrice: string; imageUrl: string | null; availability: string; productType: StoreProduct["productType"] };
 type CartContextValue = { lines: CartLine[]; ready: boolean; add: (product: StoreProduct, quantity?: number) => void; setQuantity: (id: string, quantity: number) => void; remove: (id: string) => void };
@@ -59,10 +60,13 @@ export function AddToCart({ product, disabled = false }: { product: StoreProduct
   return <div><button type="button" disabled={disabled} onClick={() => { add(product); setAdded(true); window.setTimeout(() => setAdded(false), 1800); }} className="gallery-button w-full disabled:cursor-not-allowed">{disabled ? "Currently unavailable" : added ? "Added to cart" : "Add to cart"}</button>{added && <p role="status" className="mt-2 text-center text-sm text-gallery-green">Added to your cart. <Link href="/cart" className="gallery-link">View cart</Link></p>}</div>;
 }
 
-export function CartLink() {
+export function CartLink({ current }: { current: boolean }) {
   const { lines, ready } = useCart();
   const count = lines.reduce((sum, item) => sum + item.quantity, 0);
-  return <Link href="/cart" className="flex min-h-11 min-w-11 items-center justify-center gap-2 underline-offset-4 hover:underline" aria-label={`Shopping cart, ${ready ? count : 0} items`}><svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 fill-none stroke-current" strokeWidth="1.7"><path d="M2 3h3l3 12h11l3-9H6"/><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/></svg><span className="hidden sm:inline">Cart ({ready ? count : 0})</span></Link>;
+  return <Link href="/cart" className="nav-action relative" aria-label={`Shopping cart, ${ready ? count : 0} items`} aria-current={current ? "page" : undefined} title="Cart">
+    <GalleryIcon name="cart"/>
+    {ready && count > 0 && <span aria-hidden="true" className="absolute top-0 right-0 rounded-full bg-nav-gold px-1 text-[11px] leading-4 font-bold text-masthead">{count > 99 ? "99+" : count}</span>}
+  </Link>;
 }
 
 export function CartContents() {

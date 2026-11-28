@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Cormorant_Garamond, Manrope } from "next/font/google";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AppThemeBar } from "@/components/ThemeToggle";
 import { ThemeScript } from "@/components/ThemeScript";
 import "./globals.css";
 
@@ -21,9 +21,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en-KE" suppressHydrationWarning>
       <head><ThemeScript/></head>
       <body suppressHydrationWarning className={`${display.variable} ${body.variable}`}>
-        <div className="bg-masthead text-white"><div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-5 sm:px-8 lg:px-12 xl:px-16">
-          <span className="text-sm font-medium">Habel Resin Art Gallery · Kenya</span><ThemeToggle />
-        </div></div>
+        <AppThemeBar/>
         {children}
       </body>
     </html>

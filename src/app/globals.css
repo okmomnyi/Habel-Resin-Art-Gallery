@@ -6,28 +6,31 @@
 }
 
 @theme {
-  --color-ivory: light-dark(#f5f1e9, #171d19);
-  --color-charcoal: light-dark(#252923, #f3efe6);
-  --color-surface: light-dark(#fff, #222b25);
-  --color-on-action: light-dark(#fff, #17261d);
-  --color-border: light-dark(#e5e0d7, #48544a);
-  --color-gold: light-dark(#b49a70, #d6ba8e);
-  --color-sage: light-dark(#536e62, #a9cbb9);
-  --color-muted: light-dark(#62655d, #bec6bc);
-  --color-gallery-green: light-dark(#26483d, #b0d7bb);
-  --color-gallery-copy: light-dark(#424740, #e0e5dc);
-  --color-gallery-secondary: light-dark(#555b53, #c0c9bc);
-  --color-gallery-bronze: light-dark(#705635, #e5c498);
-  --color-mat: light-dark(#eae5da, #313a32);
-  --color-frame: light-dark(#c9c4b8, #616d61);
+  --color-ivory: light-dark(#f5f0e8, #1a1714);
+  --color-charcoal: light-dark(#211e1a, #faf8f4);
+  --color-surface: light-dark(#fff, #141210);
+  --color-on-action: light-dark(#fff, #1a1714);
+  --color-border: light-dark(#e5e0d7, #44403c);
+  --color-gold: light-dark(#b49a70, #caaa78);
+  --color-sage: light-dark(#536e62, #d5bd98);
+  --color-muted: light-dark(#62655d, #c3bbb2);
+  --color-gallery-green: light-dark(#26483d, #e3c194);
+  --color-gallery-copy: light-dark(#42423e, #e8e2d9);
+  --color-gallery-secondary: light-dark(#59564f, #c9c0b7);
+  --color-gallery-bronze: light-dark(#705635, #d6b786);
+  --color-mat: light-dark(#ede8df, #292420);
+  --color-frame: light-dark(#c9c4b8, #71665a);
   --color-status-error: light-dark(#b91c1c, #ffa8a8);
-  --color-masthead: #233e34;
+  --color-masthead: #1c1917;
+  --color-nav-gold: #e4bb82;
+  --color-hero-canvas: light-dark(#f5f5f4, #1a1714);
 }
 
 :root { color-scheme: light dark; }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 .theme-in-dark { display: none; }
+.theme-in-light { display: inline-flex; }
 :root[data-theme="dark"] .theme-in-light { display: none; }
 :root[data-theme="dark"] .theme-in-dark { display: inline-flex; }
 @media (prefers-color-scheme: dark) {
@@ -36,6 +39,44 @@
 }
 
 @layer components {
+  .gallery-nav {
+    background: linear-gradient(110deg, #292218, var(--color-masthead) 24%);
+    color: #faf8f4;
+    border-color: #514230;
+    box-shadow: 0 8px 24px #14121040;
+  }
+  .gallery-nav :focus-visible { outline-color: var(--color-nav-gold); outline-offset: 1px; }
+  .nav-action {
+    @apply inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-white/10 hover:text-nav-gold;
+  }
+  .nav-destination {
+    @apply relative flex min-h-12 flex-col items-center justify-center gap-1 rounded px-2 text-xs leading-4 font-bold tracking-wide whitespace-nowrap text-stone-300 uppercase hover:text-white;
+  }
+  .gallery-nav [aria-current] { color: var(--color-nav-gold); }
+  .nav-destination[aria-current]::after {
+    content: "";
+    @apply absolute -bottom-0.5 h-0.5 w-4 rounded-full bg-nav-gold;
+  }
+  .studio-hero {
+    @apply relative isolate flex flex-col overflow-hidden bg-hero-canvas;
+  }
+  .hero-photos { @apply absolute inset-x-0 top-0 -z-20 h-72; }
+  .hero-wash {
+    @apply absolute inset-0 -z-10;
+    background: linear-gradient(to bottom, transparent 10rem, var(--color-hero-canvas) 18rem);
+  }
+  .hero-inner { @apply mx-auto w-full max-w-[1440px] px-5 pt-72 pb-2 sm:px-8; }
+  .hero-control {
+    @apply inline-flex size-11 cursor-pointer items-center justify-center rounded-full border border-frame bg-ivory/95 text-charcoal hover:bg-charcoal hover:text-on-action;
+  }
+  @media (min-width: 48rem) {
+    .studio-hero { min-height: clamp(32rem, 75svh, 42rem); justify-content: center; }
+    .hero-photos { inset: 0 0 0 24%; height: auto; }
+    .hero-wash {
+      background: linear-gradient(90deg, var(--color-hero-canvas) 24%, color-mix(in srgb, var(--color-hero-canvas) 95%, transparent) max(32%, 25rem), color-mix(in srgb, var(--color-hero-canvas) 58%, transparent) max(46%, 30rem), transparent 80%);
+    }
+    .hero-inner { padding: 6.5rem clamp(4.5rem, 6.2vw, 6rem) 2.5rem; }
+  }
   .gallery-label {
     @apply text-[0.8125rem] leading-5 font-semibold tracking-[0.08em] uppercase;
   }
