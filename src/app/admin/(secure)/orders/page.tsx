@@ -1,0 +1,9 @@
+import Link from "next/link";
+import { listAdminOrders } from "@/modules/admin/service";
+
+export default async function AdminOrdersPage() {
+  const orders = await listAdminOrders();
+  return <div><p className="text-[10px] uppercase tracking-[0.2em] text-sage">Fulfilment</p><h1 className="mt-2 font-serif text-4xl">Orders</h1><p className="mt-2 text-sm text-muted">Payment status is confirmed only by provider callbacks. Use the order record to manage fulfilment and manual shipping.</p>
+    <div className="mt-8 overflow-x-auto border border-border bg-white"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-border text-[10px] uppercase tracking-wider text-muted"><tr><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Placed</th><th className="p-3">Payment</th><th className="p-3">Status</th><th className="p-3">Total</th></tr></thead><tbody className="divide-y divide-border">{orders.map((order) => <tr key={order.id}><td className="p-3"><Link className="underline underline-offset-4" href={`/admin/orders/${order.id}`}>{order.orderNumber}</Link></td><td className="p-3">{order.user.name}<span className="block text-xs text-muted">{order.user.email}</span></td><td className="p-3">{order.createdAt.toLocaleDateString("en-KE")}</td><td className="p-3">{order.paymentStatus}</td><td className="p-3">{order.status.replaceAll("_", " ")}</td><td className="p-3">KSh {order.totalAmount.toFixed(2)}</td></tr>)}{orders.length === 0 && <tr><td colSpan={6} className="p-4 text-muted">No orders yet.</td></tr>}</tbody></table></div>
+  </div>;
+}
