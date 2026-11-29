@@ -2,6 +2,8 @@
 
 E-commerce storefront and studio administration for original resin artwork.
 
+Signed-in customers stay in the storefront at `/account`. Overview shows the latest published artwork and a link to the customer's most recent order. Orders & returns and Custom artwork keep purchase and commission activity separate. Profile groups contact details, email verification, delivery addresses, and optional studio emails; editing forms open on request.
+
 ## Local development
 
 1. Install Node.js and PostgreSQL-compatible database access.

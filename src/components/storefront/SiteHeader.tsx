@@ -38,7 +38,7 @@ export function SiteHeader() {
       </nav>
       <div className="flex items-center">
         <Link href="/search" aria-label="Search artwork" title="Search artwork" aria-current={current("/search")} className="nav-action"><GalleryIcon name="search"/></Link>
-        <Link href="/account" aria-label="Account" title="Account" className="nav-action hidden sm:inline-flex"><GalleryIcon name="account"/></Link>
+        <Link href="/account" aria-label="Account" title="Account" aria-current={current("/account")} className="nav-action hidden sm:inline-flex"><GalleryIcon name="account"/></Link>
         <ThemeToggle iconOnly/>
         <CartLink current={pathname === "/cart"}/>
         <details suppressHydrationWarning ref={menu} key={pathname} className="relative lg:hidden" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) closeMenu(); }} onKeyDown={e => {
@@ -47,7 +47,7 @@ export function SiteHeader() {
           <summary className="nav-action list-none [&::-webkit-details-marker]:hidden" aria-label="Navigation menu"><GalleryIcon name="menu"/></summary>
           <nav className="absolute top-full right-0 mt-3 max-h-[70dvh] w-60 overflow-y-auto rounded-2xl border border-white/15 bg-masthead p-3 shadow-lg" aria-label="Mobile navigation">
             {links.map(([label, href, icon]) => <Link key={href} href={href} aria-current={current(href)} onClick={closeMenu} className="flex min-h-11 items-center gap-3 rounded-lg px-3 font-semibold hover:bg-white/10 aria-[current]:text-nav-gold"><GalleryIcon name={icon}/>{label}</Link>)}
-            <Link href="/account" onClick={closeMenu} className="flex min-h-11 items-center gap-3 px-3 font-semibold sm:hidden"><GalleryIcon name="account"/>Account</Link>
+            <Link href="/account" onClick={closeMenu} aria-current={current("/account")} className="flex min-h-11 items-center gap-3 px-3 font-semibold sm:hidden"><GalleryIcon name="account"/>Account</Link>
           </nav>
         </details>
       </div>

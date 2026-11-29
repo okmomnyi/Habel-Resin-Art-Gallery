@@ -86,7 +86,7 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
         <div className="flex flex-wrap gap-4 text-sm font-semibold">
           <Link href="/auth/login" className="gallery-link">Sign in</Link>
           {registrationOutcome.status === "already_registered" && <Link href="/auth/forgot-password" className="gallery-link">Reset password</Link>}
-          {(registrationOutcome.status === "created" || registrationOutcome.status === "verification_resent") && registrationOutcome.emailDelivery !== "sent" && <Link href="/account" className="gallery-link">Open account to resend email</Link>}
+          {(registrationOutcome.status === "created" || registrationOutcome.status === "verification_resent") && registrationOutcome.emailDelivery !== "sent" && <Link href="/account?section=profile#verification" className="gallery-link">Open profile to resend email</Link>}
         </div>
       </div> : <form onSubmit={submit} className="mt-8 space-y-5">
         {mode === "register" && <Field label="Full name" name="name" autoComplete="name" required minLength={2} maxLength={100} />}

@@ -14,9 +14,8 @@ export type AccountOrder = {
 };
 
 export function OrderHistory({ orders }: { orders: AccountOrder[] }) {
-  return <section className="mt-12 border-t border-border pt-10">
-    <p className="text-[10px] uppercase tracking-[0.2em] text-sage">Your purchases</p>
-    <h2 className="mt-3 font-serif text-3xl">Order history</h2>
+  return <section>
+    <h2 className="font-serif text-3xl font-semibold">Order history</h2>
     {!orders.length ? <p className="mt-4 text-sm text-muted">Your orders will appear here after checkout.</p> : <div className="mt-6 space-y-3">{orders.map((order) => {
       const shipment = order.shipments.find((item) => item.trackingUrl || item.trackingNumber);
       return <article key={order.orderNumber} className="grid gap-3 border border-border bg-surface p-5 sm:grid-cols-[1fr_auto] sm:items-center">

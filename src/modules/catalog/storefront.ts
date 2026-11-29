@@ -38,7 +38,7 @@ function toStoreProduct(product: {
 }
 
 /** Public product reads are always scoped to published and non-deleted records. */
-export async function getPublicProducts(filters: CatalogFilters = {}): Promise<StoreProduct[]> {
+export async function getPublicProducts(filters: CatalogFilters = {}, take = 48): Promise<StoreProduct[]> {
   const products = await prisma.product.findMany({
     where: {
       isPublished: true,
@@ -54,7 +54,7 @@ export async function getPublicProducts(filters: CatalogFilters = {}): Promise<S
     },
     include: { category: { select: { name: true } }, images: true, inventory: { where: { variantId: null }, take: 1 } },
     orderBy: filters.sort === "price-asc" ? { price: "asc" } : filters.sort === "price-desc" ? { price: "desc" } : { createdAt: "desc" },
-    take: 48,
+    take,
   });
   return products.map(toStoreProduct);
 }

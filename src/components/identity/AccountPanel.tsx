@@ -3,97 +3,106 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-type Account = { id: string; name: string; email: string; phone: string | null; emailVerifiedAt: string | null };
+type Account = { name: string; email: string; phone: string | null; verified: boolean };
 type Address = {
   id: string; recipientName: string; phone: string; county: string; town: string; area: string | null;
   street: string | null; building: string | null; deliveryInstructions: string | null; isDefault: boolean;
 };
+type Area = "details" | "addresses" | "verification";
+type Feedback = { area: Area; text: string; error: boolean };
 
-export function AccountPanel({ account, initialAddresses }: { account: Account; initialAddresses: Address[] }) {
+const card = "rounded-lg border border-border bg-surface p-5 sm:p-6";
+const field = "mt-1.5 block min-h-11 w-full rounded border border-frame bg-ivory px-3 py-2 text-base font-normal";
+
+export function AccountPanel({ account, addresses }: { account: Account; addresses: Address[] }) {
   const router = useRouter();
-  const [profile, setProfile] = useState(account);
-  const [addresses, setAddresses] = useState(initialAddresses);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+
+  async function submit(area: Area, url: string, method: string, body: unknown, success: string) {
+    setBusy(true); setFeedback(null);
+    try {
+      const response = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+      const result = await response.json() as { message?: string; error?: { message?: string } };
+      if (!response.ok) throw new Error(result.error?.message || "Could not save your changes.");
+      setFeedback({ area, text: result.message || success, error: false });
+      if (area !== "verification") router.refresh();
+      return true;
+    } catch (cause) {
+      setFeedback({ area, text: cause instanceof Error ? cause.message : "Something went wrong.", error: true });
+      return false;
+    } finally { setBusy(false); }
+  }
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    await submit("/api/account/profile", "PATCH", { name: form.get("name"), phone: form.get("phone") }, (data) => {
-      setProfile({ ...profile, ...(data as Pick<Account, "name" | "phone">) });
-    });
+    if (await submit("details", "/api/account/profile", "PATCH", { name: form.get("name"), phone: form.get("phone") }, "Your profile has been saved.")) setEditing(false);
   }
 
   async function addAddress(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    const payload = Object.fromEntries(form.entries());
-    (payload as Record<string, unknown>).isDefault = form.get("isDefault") === "on";
-    await submit("/api/account/addresses", "POST", payload, (data) => {
-      setAddresses((current) => (data as Address).isDefault ? [data as Address, ...current.map((address) => ({ ...address, isDefault: false }))] : [...current, data as Address]);
-      formElement.reset();
-    });
+    const form = new FormData(event.currentTarget);
+    const payload = { ...Object.fromEntries(form), isDefault: form.has("isDefault") };
+    if (await submit("addresses", "/api/account/addresses", "POST", payload, "Your address has been saved.")) setAdding(false);
   }
 
-  async function deleteAddress(id: string) {
-    await submit(`/api/account/addresses/${id}`, "DELETE", undefined, () => setAddresses((current) => current.filter((address) => address.id !== id)));
+  function notice(area: Area) {
+    return feedback?.area === area && <p role={feedback.error ? "alert" : "status"} className={`mt-3 text-sm ${feedback.error ? "text-status-error" : "text-gallery-green"}`}>{feedback.text}</p>;
   }
 
-  async function submit(url: string, method: string, body: unknown, onSuccess: (data: unknown) => void) {
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const response = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
-      const result = await response.json() as { data?: unknown; message?: string; error?: { message?: string } };
-      if (!response.ok) throw new Error(result.error?.message || "Could not save your changes.");
-      onSuccess(result.data);
-      setMessage(result.message || "Your changes have been saved.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Something went wrong.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  return <>
+    <section className={card}>
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 className="font-serif text-2xl font-semibold">Personal details</h2>
+        <button type="button" aria-expanded={editing} disabled={busy} onClick={() => setEditing(!editing)} className="gallery-link text-sm">{editing ? "Cancel edit" : "Edit details"}</button>
+      </div>
+      {editing ? <form onSubmit={saveProfile} className="mt-4 grid gap-4 text-sm font-semibold sm:grid-cols-2">
+        <label>Full name<input name="name" autoComplete="name" required minLength={2} maxLength={100} defaultValue={account.name} className={field}/></label>
+        <label>Phone<input name="phone" type="tel" autoComplete="tel" maxLength={24} defaultValue={account.phone ?? ""} className={field}/></label>
+        <p className="text-sm font-normal text-gallery-copy wrap-anywhere sm:col-span-2">Email address: {account.email}</p>
+        <button disabled={busy} className="gallery-button justify-self-start">Save profile</button>
+      </form> : <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+        {[["Full name", account.name], ["Email address", account.email], ["Phone", account.phone || "Not added"]].map(([label, value]) => <div key={label} className="min-w-0">
+          <dt className="text-gallery-secondary">{label}</dt><dd className="mt-1 font-semibold wrap-anywhere">{value}</dd>
+        </div>)}
+      </dl>}
+      {notice("details")}
+      {!account.verified && <div id="verification" className="mt-5 scroll-mt-24 border-t border-border pt-4 text-sm">
+        <p>Verify your email address to check out or request custom artwork.</p>
+        <button disabled={busy} onClick={() => void submit("verification", "/api/auth/verification/request", "POST", { email: account.email }, "Verification link requested.")} className="gallery-link mt-2">Send a new verification link</button>
+        {notice("verification")}
+      </div>}
+    </section>
 
-  async function signOut() {
-    await submit("/api/auth/logout", "POST", undefined, () => router.replace("/"));
-  }
-
-  async function resendVerification() {
-    await submit("/api/auth/verification/request", "POST", { email: profile.email }, () => undefined);
-  }
-
-  return (
-    <div className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr]">
-      <section>
-        <div className="flex items-start justify-between gap-4"><div><p className="text-[10px] uppercase tracking-[0.2em] text-sage">Your profile</p><h1 className="mt-3 font-serif text-4xl">Account</h1></div><button onClick={signOut} className="text-xs underline underline-offset-4">Sign out</button></div>
-        {!profile.emailVerifiedAt && <div className="mt-6 border border-border bg-surface p-4 text-sm"><p>Your email is not verified. Checkout remains unavailable until it is.</p><button disabled={busy} onClick={resendVerification} className="mt-3 text-xs underline underline-offset-4">Send a new verification link</button></div>}
-        <form onSubmit={saveProfile} className="mt-7 space-y-4 border border-border bg-surface p-6">
-          <label className="block text-xs">Full name<input name="name" required minLength={2} maxLength={100} defaultValue={profile.name} className="mt-2 h-11 w-full border border-border px-3 text-sm"/></label>
-          <label className="block text-xs">Email address<input value={profile.email} readOnly className="mt-2 h-11 w-full border border-border bg-ivory px-3 text-sm"/></label>
-          <label className="block text-xs">Phone<input name="phone" type="tel" maxLength={24} defaultValue={profile.phone || ""} className="mt-2 h-11 w-full border border-border px-3 text-sm"/></label>
-          <button disabled={busy} className="bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-on-action disabled:opacity-50">Save profile</button>
-        </form>
-      </section>
-      <section>
-        <p className="text-[10px] uppercase tracking-[0.2em] text-sage">Delivery details</p><h2 className="mt-3 font-serif text-3xl">Saved addresses</h2>
-        <div className="mt-6 space-y-3">{addresses.length === 0 && <p className="text-sm text-muted">No saved addresses yet.</p>}{addresses.map((address) => <article key={address.id} className="flex justify-between gap-5 border border-border bg-surface p-5"><div className="text-sm leading-6"><p className="font-medium">{address.recipientName}{address.isDefault && <span className="ml-2 text-[10px] uppercase tracking-wider text-sage">Default</span>}</p><p className="text-muted">{address.town}, {address.county}</p><p className="text-muted">{address.phone}</p>{address.area && <p className="text-muted">{address.area}</p>}</div><button disabled={busy} onClick={() => void deleteAddress(address.id)} className="self-start text-xs underline underline-offset-4">Remove</button></article>)}</div>
-        <form onSubmit={addAddress} className="mt-8 grid gap-4 border border-border bg-surface p-6 sm:grid-cols-2">
-          <h3 className="font-serif text-2xl sm:col-span-2">Add an address</h3>
-          <label className="block text-xs">Recipient<input name="recipientName" required minLength={2} maxLength={120} className="mt-2 h-11 w-full border border-border px-3 text-sm"/></label>
-          <label className="block text-xs">Phone<input name="phone" required minLength={7} maxLength={24} className="mt-2 h-11 w-full border border-border px-3 text-sm"/></label>
-          <label className="block text-xs">County<input name="county" required minLength={2} maxLength={100} className="mt-2 h-11 w-full border border-border px-3 text-sm"/></label>
-          <label className="block text-xs">Town / city<input name="town" required minLength={2} maxLength={100} className="mt-2 h-11 w-full border border-border px-3 text-sm"/></label>
-          <label className="block text-xs">Area / estate<input name="area" maxLength={120} className="mt-2 h-11 w-full border border-border px-3 text-sm"/></label>
-          <label className="block text-xs">Street<input name="street" maxLength={160} className="mt-2 h-11 w-full border border-border px-3 text-sm"/></label>
-          <label className="block text-xs sm:col-span-2">Building<input name="building" maxLength={160} className="mt-2 h-11 w-full border border-border px-3 text-sm"/></label>
-          <label className="block text-xs sm:col-span-2">Delivery instructions<textarea name="deliveryInstructions" maxLength={500} rows={3} className="mt-2 w-full border border-border p-3 text-sm"/></label>
-          <label className="flex items-center gap-2 text-xs sm:col-span-2"><input name="isDefault" type="checkbox"/>Set as default address</label>
-          <button disabled={busy} className="bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-on-action disabled:opacity-50 sm:col-span-2">Save address</button>
-        </form>
-      </section>
-      {(message || error) && <p role={error ? "alert" : "status"} className={`lg:col-span-2 text-sm ${error ? "text-status-error" : "text-sage"}`}>{error || message}</p>}
-    </div>
-  );
+    <section id="addresses" className={`${card} scroll-mt-24`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 className="font-serif text-2xl font-semibold">Saved addresses</h2>
+        <button type="button" aria-expanded={adding} disabled={busy} onClick={() => setAdding(!adding)} className="gallery-link text-sm">{adding ? "Cancel new address" : "Add an address"}</button>
+      </div>
+      {addresses.length ? <ul className="mt-3 divide-y divide-border">{addresses.map(address => <li key={address.id} className="flex items-start justify-between gap-4 py-3 text-sm">
+        <div className="min-w-0 leading-6 wrap-anywhere">
+          <p className="font-semibold">{address.recipientName}{address.isDefault && <span className="ml-2 text-xs font-medium text-gallery-green">Default</span>}</p>
+          <p>{[address.building, address.street, address.area, address.town, address.county].filter(Boolean).join(", ")}</p>
+          <p className="text-gallery-secondary">{address.phone}</p>
+        </div>
+        <button disabled={busy} aria-label={`Remove address for ${address.recipientName} in ${address.town}`} onClick={() => void submit("addresses", `/api/account/addresses/${address.id}`, "DELETE", undefined, "Address removed.")} className="gallery-link">Remove</button>
+      </li>)}</ul> : <p className="mt-2 text-sm text-gallery-secondary">No saved addresses yet. Add one when you’re ready for delivery.</p>}
+      {adding && <form onSubmit={addAddress} aria-label="New delivery address" className="mt-5 grid gap-4 border-t border-border pt-5 text-sm font-semibold sm:grid-cols-2">
+        <label>Recipient<input name="recipientName" autoComplete="shipping name" required minLength={2} maxLength={120} className={field}/></label>
+        <label>Phone<input name="phone" type="tel" autoComplete="shipping tel" required minLength={7} maxLength={24} className={field}/></label>
+        <label>County<input name="county" autoComplete="shipping address-level1" required minLength={2} maxLength={100} className={field}/></label>
+        <label>Town / city<input name="town" autoComplete="shipping address-level2" required minLength={2} maxLength={100} className={field}/></label>
+        <label>Area / estate<input name="area" maxLength={120} className={field}/></label>
+        <label>Street<input name="street" maxLength={160} className={field}/></label>
+        <label className="sm:col-span-2">Building<input name="building" maxLength={160} className={field}/></label>
+        <label className="sm:col-span-2">Delivery instructions<textarea name="deliveryInstructions" maxLength={500} rows={3} className={field}/></label>
+        <label className="flex items-center gap-2 font-normal sm:col-span-2"><input name="isDefault" type="checkbox"/>Set as default address</label>
+        <button disabled={busy} className="gallery-button justify-self-start">Save address</button>
+      </form>}
+      {notice("addresses")}
+    </section>
+  </>;
 }
