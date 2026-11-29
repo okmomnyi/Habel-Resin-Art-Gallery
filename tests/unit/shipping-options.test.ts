@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { shippingCreateSchema, shippingPatchSchema } from "../../src/modules/shipping/admin-schemas.ts";
+import { allowsTestPickup } from "../../src/modules/shipping/test-pickup.ts";
+
+test("free test pickup is not available for real, mixed, or empty carts", () => {
+  const sample = { slug: "checkout-test-meadow-tray" };
+  const regular = { slug: "meadow-tray" };
+  assert.equal(allowsTestPickup([sample]), true);
+  assert.equal(allowsTestPickup([sample, regular]), false);
+  assert.equal(allowsTestPickup([regular]), false);
+  assert.equal(allowsTestPickup([]), false);
+});
 
 test("shipping choices validate codes, prices and optional delivery estimates", () => {
   const option = shippingCreateSchema.parse({ code: "nairobi_courier", name: "Courier · Nairobi", amount: "500.00", provider: "Manual booking", displayOrder: 0, isActive: true });

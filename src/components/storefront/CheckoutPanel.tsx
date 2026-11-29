@@ -5,15 +5,18 @@ import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import Link from "next/link";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useCart } from "./CartState";
+import { allowsTestPickup, testPickupCode } from "@/modules/shipping/test-pickup";
 
 type Address = { id: string; recipientName: string; phone: string; county: string; town: string; area: string | null; isDefault: boolean };
 type ShippingOption = { code: string; name: string; amount: string; estimatedDays?: number; provider: string };
 type CreatedOrder = { id: string; orderNumber: string; subtotal: string; discount: string; shipping: string; tax: string; total: string; currency: "KES" };
 
-export function CheckoutPanel({ addresses, shippingOptions, emailVerified }: { addresses: Address[]; shippingOptions: ShippingOption[]; emailVerified: boolean }) {
+export function CheckoutPanel({ addresses, shippingOptions: configuredOptions, emailVerified }: { addresses: Address[]; shippingOptions: ShippingOption[]; emailVerified: boolean }) {
   const { lines, ready, remove } = useCart();
+  const shippingOptions = configuredOptions.filter(option => option.code !== testPickupCode || allowsTestPickup(lines));
   const [addressId, setAddressId] = useState(addresses.find((address) => address.isDefault)?.id ?? addresses[0]?.id ?? "");
-  const [shippingCode, setShippingCode] = useState(shippingOptions[0]?.code ?? "");
+  const [requestedCode, setShippingCode] = useState("");
+  const shippingCode = shippingOptions.some(option => option.code === requestedCode) ? requestedCode : shippingOptions[0]?.code ?? "";
   const [couponCode, setCouponCode] = useState("");
   const [order, setOrder] = useState<CreatedOrder | null>(null);
   const [cancelled, setCancelled] = useState(false);
@@ -96,7 +99,7 @@ export function CheckoutPanel({ addresses, shippingOptions, emailVerified }: { a
   if (!lines.length) return <div className="border border-border bg-surface p-8 text-center"><h2 className="font-serif text-3xl">Your cart is empty.</h2><Link className="mt-5 inline-flex border-b border-gold pb-1 text-xs uppercase tracking-[0.12em]" href="/shop">Explore artwork</Link></div>;
   if (!emailVerified) return <div className="border border-border bg-surface p-8"><h2 className="font-serif text-3xl">Verify your email first.</h2><p className="mt-3 text-sm leading-6 text-muted">Checkout is available to customers with an active, verified account.</p><Link href="/account?section=profile#verification" className="mt-5 inline-block border-b border-gold pb-1 text-xs uppercase tracking-[0.12em]">Resend verification from Profile</Link></div>;
   if (!addresses.length) return <div className="border border-border bg-surface p-8"><h2 className="font-serif text-3xl">Add a delivery address.</h2><p className="mt-3 text-sm leading-6 text-muted">Save a Kenyan delivery address in your account before checkout.</p><Link href="/account?section=profile#addresses" className="mt-5 inline-block border-b border-gold pb-1 text-xs uppercase tracking-[0.12em]">Manage addresses</Link></div>;
-  if (!shippingOptions.length) return <div className="border border-border bg-surface p-8"><h2 className="font-serif text-3xl">Delivery options are being configured.</h2><p className="mt-3 text-sm leading-6 text-muted">The studio has not configured a courier rate yet. Your cart is saved; please return when delivery is available.</p><Link href="/cart" className="mt-5 inline-block border-b border-gold pb-1 text-xs uppercase tracking-[0.12em]">Return to your cart</Link></div>;
+  if (!shippingOptions.length) return <div className="border border-border bg-surface p-8"><h2 className="font-serif text-3xl">Delivery is unavailable for this cart.</h2><p className="mt-3 text-sm leading-6 text-muted">{configuredOptions.some(option => option.code === testPickupCode) ? "Test pickup is only available for carts containing exclusively checkout test items." : "The studio has not configured a courier rate yet."} Your cart is saved.</p><Link href="/cart" className="mt-5 inline-block border-b border-gold pb-1 text-xs uppercase tracking-[0.12em]">Return to your cart</Link></div>;
 
   return <form onSubmit={submit} className="grid gap-10 lg:grid-cols-[1fr_340px]">
     <div className="space-y-8">

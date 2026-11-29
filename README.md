@@ -30,3 +30,9 @@ Signed-in customers stay in the storefront at `/account`. Overview shows the lat
 Run `npm run catalog:seed-showcase` only when you want to populate the storefront with preview content. It creates three clearly marked sample products with zero stock, three sample categories, and illustrative Pexels photos by Jill Burrow, Mavluda Tashbaeva, Merve Bayar, and Thirdman. [Pexels license](https://www.pexels.com/license/). Replace the sample copy and photos with approved studio inventory before accepting orders.
 
 Keep secrets in `.env` or the deployment host's secret manager. Do not commit `.env` files, private keys, or credentials.
+
+## Checkout test catalogue
+
+`npm run catalog:seed-checkout` previews six clearly marked listings in **Checkout tests** using the existing showcase images. Check the target database, then run `npm run catalog:seed-checkout -- --apply` to create them and a zero-cost **Test pickup — no fulfilment** option. Five pieces start with stock and one is sold out. This is opt-in, not part of a migration or deployment. Re-running it does not replenish stock, change prices, or re-enable archived listings or disabled pickup.
+
+In the account Overview or Shop, search by name or material, or open **Filters → In stock now**. With a verified customer account and a saved address, add a stocked test piece to the cart, select test pickup, and **Create order**. Stop before payment and choose **Cancel unpaid order** to release the reservation. Test pickup is for test-only carts. Before opening real sales, unpublish these test products and disable the test pickup in admin.

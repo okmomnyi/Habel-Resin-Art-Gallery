@@ -9,6 +9,7 @@ import { reserveStockInTransaction, type StockLine } from "@/modules/inventory/s
 import { applyPercentDiscount, calculateVat, formatKes, parseKes } from "@/modules/orders/money";
 import { allocateAmount, calculateCheckoutTotals, decimalPercentageToBasisPoints } from "@/modules/checkout/pricing";
 import { getConfiguredShippingOptions } from "@/modules/shipping/options";
+import { allowsTestPickup, testPickupCode } from "@/modules/shipping/test-pickup";
 import { getPendingOrderExpiry } from "@/modules/orders/reservation";
 
 const checkoutSchema = z.object({
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
         include: { inventory: { where: { variantId: null }, take: 1 } },
       });
       if (products.length !== grouped.size) throw new CheckoutError("PRODUCT_UNAVAILABLE", "One or more products are no longer available.", 409);
+      if (shipping.code === testPickupCode && !allowsTestPickup(products)) throw new CheckoutError("SHIPPING_OPTION_UNAVAILABLE", "Test pickup is only available for checkout test items.", 409);
       const byId = new Map(products.map((product) => [product.id, product]));
       const lines = [...grouped].map(([productId, quantity]) => {
         const product = byId.get(productId)!;

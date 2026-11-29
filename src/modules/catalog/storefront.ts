@@ -1,12 +1,6 @@
 import { prisma } from "@/lib/db";
 import type { StoreCollection, StoreProduct } from "@/components/storefront/types";
-
-export type CatalogFilters = {
-  query?: string;
-  category?: string;
-  availability?: "ready" | "made-to-order";
-  sort?: "newest" | "price-asc" | "price-desc";
-};
+import type { CatalogFilters } from "./filters";
 
 function toStoreProduct(product: {
   id: string; slug: string; name: string; price: { toFixed: (digits?: number) => string };
@@ -46,6 +40,13 @@ export async function getPublicProducts(filters: CatalogFilters = {}, take = 48)
       ...(filters.category ? { category: { slug: filters.category, isActive: true } } : {}),
       ...(filters.availability === "ready" ? { productType: "READY_MADE" } : {}),
       ...(filters.availability === "made-to-order" ? { productType: "MADE_TO_ORDER" } : {}),
+      ...(filters.availability === "in-stock" ? {
+        productType: "READY_MADE",
+        AND: [{ OR: [
+          { stockTrackingEnabled: false },
+          { inventory: { some: { variantId: null, quantityOnHand: { gt: prisma.inventory.fields.quantityReserved } } } },
+        ] }],
+      } : {}),
       ...(filters.query ? { OR: [
         { name: { contains: filters.query, mode: "insensitive" } },
         { description: { contains: filters.query, mode: "insensitive" } },

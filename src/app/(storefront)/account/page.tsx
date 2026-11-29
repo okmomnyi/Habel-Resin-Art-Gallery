@@ -8,9 +8,11 @@ import { OrderHistory } from "@/components/identity/OrderHistory";
 import { ReturnHistory } from "@/components/identity/ReturnHistory";
 import { SignOutButton } from "@/components/identity/SignOutButton";
 import { ProductCard } from "@/components/storefront/ProductCard";
+import { CatalogControls } from "@/components/storefront/CatalogControls";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/lib/security/authorization";
-import { getPublicProducts } from "@/modules/catalog/storefront";
+import { getPublicCategories, getPublicProducts } from "@/modules/catalog/storefront";
+import { catalogHref, readCatalogFilters, type CatalogFilters, type CatalogSearchParams } from "@/modules/catalog/filters";
 import { getAccount, getCurrentActor, listAddresses } from "@/modules/identity/service";
 
 export const metadata = { title: "My account" };
@@ -22,27 +24,28 @@ const sections = [
   { id: "profile", label: "Profile", href: "/account?section=profile", icon: "account" },
 ] as const satisfies readonly { id: string; label: string; href: string; icon: GalleryIconName }[];
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ section?: string | string[] }> }) {
-  const { section } = await searchParams;
-  const selected = sections.find(item => item.id === section) ?? sections[0];
+export default async function AccountPage({ searchParams }: { searchParams: Promise<CatalogSearchParams & { section?: string | string[] }> }) {
+  const params = await searchParams;
+  const selected = sections.find(item => item.id === params.section) ?? sections[0];
+  const filters = readCatalogFilters(params);
   const actor = await getCurrentActor();
-  if (!actor) redirect(`/auth/login?next=${encodeURIComponent(selected.href)}`);
+  if (!actor) redirect(`/auth/login?next=${encodeURIComponent(selected.id === "overview" ? catalogHref("/account", filters) : selected.href)}`);
   if (actor.role !== "CUSTOMER") redirect("/admin");
 
   return <div className="mx-auto min-h-[65vh] max-w-7xl px-5 pt-4 pb-16 sm:px-8 lg:px-12">
     <header className="mb-6 flex items-end justify-between gap-4 border-b border-border pb-5">
-      <div><p className="gallery-kicker">Collector account</p><h1 className="mt-2 font-serif text-4xl font-semibold">My account</h1></div>
+      <div><p className="gallery-kicker">Collector account</p><h1 className="mt-2 font-serif text-3xl font-semibold">My account</h1></div>
       <SignOutButton/>
     </header>
     <div className="grid items-start gap-6 lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:gap-8">
       <nav aria-label="Account sections" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface p-2 sm:grid-cols-4 lg:grid-cols-1">
         {sections.map(item => <Link key={item.id} href={item.href} aria-current={item.id === selected.id ? "page" : undefined}
-          className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm font-semibold text-gallery-copy hover:bg-mat aria-[current=page]:bg-mat aria-[current=page]:text-charcoal">
-          <GalleryIcon name={item.icon} className="size-4 shrink-0"/>{item.label}
+          className="flex min-h-11 items-center gap-2 rounded-md px-3 text-[0.8125rem] font-semibold text-gallery-copy hover:bg-mat aria-[current=page]:bg-mat aria-[current=page]:text-charcoal">
+          <GalleryIcon name={item.icon} className="size-3.5 shrink-0"/>{item.label}
         </Link>)}
       </nav>
       <div className="min-w-0">
-        {selected.id === "overview" && <Overview userId={actor.userId}/>}
+        {selected.id === "overview" && <Overview userId={actor.userId} filters={filters}/>}
         {selected.id === "orders" && <Orders userId={actor.userId}/>}
         {selected.id === "commissions" && <Commissions userId={actor.userId}/>}
         {selected.id === "profile" && <Profile actor={actor}/>}
@@ -51,15 +54,18 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   </div>;
 }
 
-async function Overview({ userId }: { userId: string }) {
-  const [account, latestOrder, products] = await Promise.all([
+async function Overview({ userId, filters }: { userId: string; filters: CatalogFilters }) {
+  const shopHref = catalogHref("/shop", filters);
+  const filtered = shopHref !== "/shop";
+  const [account, latestOrder, products, categories] = await Promise.all([
     getAccount(),
     prisma.order.findFirst({ where: { userId }, orderBy: { createdAt: "desc" }, select: { orderNumber: true, status: true } }),
-    getPublicProducts({}, 4),
+    getPublicProducts(filters, filtered ? 48 : 12),
+    getPublicCategories(),
   ]);
   return <>
-    <section className="rounded-lg border border-border bg-surface p-5 sm:p-6">
-      <h2 className="font-serif text-3xl font-semibold wrap-break-word">Welcome back, {account.name.split(" ")[0]}.</h2>
+    <section className="rounded-lg border border-border bg-surface p-4">
+      <h2 className="font-serif text-2xl font-semibold wrap-break-word">Welcome back, {account.name.split(" ")[0]}.</h2>
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-3 text-sm">
         {latestOrder ? <p>Latest order: <Link className="gallery-link" href={`/account/orders/${encodeURIComponent(latestOrder.orderNumber)}`}>{latestOrder.orderNumber}</Link> · {latestOrder.status.replaceAll("_", " ").toLowerCase()}</p>
           : <p className="text-gallery-copy">Discover new pieces or pick up where you left off.</p>}
@@ -67,10 +73,11 @@ async function Overview({ userId }: { userId: string }) {
       </div>
       {!account.emailVerifiedAt && <p className="mt-3 border-t border-border pt-3 text-sm text-gallery-copy"><Link className="gallery-link" href="/account?section=profile#verification">Verify your email</Link> before checking out.</p>}
     </section>
-    <section className="mt-7" aria-labelledby="latest-artwork">
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3"><h2 id="latest-artwork" className="font-serif text-3xl font-semibold">Latest artwork</h2><Link href="/shop" className="gallery-link text-sm">Shop all artwork</Link></div>
-      {products.length ? <div className="grid grid-cols-2 gap-x-4 gap-y-6 md:grid-cols-4">{products.map(product => <ProductCard key={product.id} product={product}/>)}</div>
-        : <p className="rounded-lg border border-border bg-surface p-5 text-gallery-copy">The studio is preparing its next collection. In the meantime, you can <Link href="/custom-artwork" className="gallery-link">request a custom piece</Link>.</p>}
+    <section className="mt-5" aria-labelledby="latest-artwork">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3"><h2 id="latest-artwork" className="font-serif text-2xl font-semibold">{filtered ? "Artwork results" : "Latest artwork"}</h2><Link href={shopHref} className="gallery-link text-[0.8125rem]">{filtered ? "View results in shop" : "Shop all artwork"}</Link></div>
+      <CatalogControls key={shopHref} action="/account" filters={filters} categories={categories}/>
+      {products.length ? <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">{products.map(product => <ProductCard key={product.id} product={product} compact/>)}</div>
+        : <p className="rounded-lg border border-border bg-surface p-4 text-sm text-gallery-copy">{filtered ? <>No pieces match these filters. <Link href="/account" className="gallery-link">Show all artwork</Link>.</> : <>The studio is preparing its next collection. In the meantime, you can <Link href="/custom-artwork" className="gallery-link">request a custom piece</Link>.</>}</p>}
     </section>
   </>;
 }

@@ -23,7 +23,7 @@ export function SiteHeader() {
   const current = (href: string) => pathname === href ? "page" : href !== "/" && pathname.startsWith(`${href}/`) ? "location" : undefined;
   function closeMenu() { if (menu.current) menu.current.open = false; }
   return <header className={`pointer-events-none sticky top-0 z-40 ${pathname === "/" ? "h-0" : "h-20 lg:h-24"}`}>
-    <div className="gallery-nav pointer-events-auto absolute inset-x-2 top-3 mx-auto flex max-w-[56.25rem] items-center justify-between gap-1 rounded-full border px-2 py-1 sm:inset-x-5 sm:px-4 lg:top-5 lg:py-[5px]">
+    <div className="gallery-nav pointer-events-auto absolute inset-x-2 top-3 mx-auto flex max-w-[56.25rem] items-center justify-between gap-1 rounded-full border px-2 py-1 sm:inset-x-5 sm:px-4 lg:top-5 lg:py-[5px] [&_svg]:size-4">
       <GalleryHomeLink onClick={closeMenu} className="flex min-h-11 min-w-0 items-center gap-2 rounded px-1 sm:shrink-0 sm:px-2" aria-label="Habel Resin Art Gallery home">
         <span aria-hidden="true" className="hidden size-8 shrink-0 place-items-center rounded-full border border-nav-gold/65 font-serif text-xl text-nav-gold min-[400px]:grid">H</span>
         <span className="min-w-0">
