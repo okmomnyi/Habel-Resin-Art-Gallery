@@ -1,16 +1,34 @@
 import Link from "next/link";
 import { GalleryHomeLink } from "./GalleryHomeLink";
 
+const links = [
+  ["Shop artwork", "/shop"],
+  ["Custom artwork", "/custom-artwork"],
+  ["Our story", "/our-story"],
+  ["Contact", "/contact"],
+  ["Shipping", "/shipping"],
+  ["Returns", "/returns"],
+  ["Privacy", "/privacy"],
+  ["Terms", "/terms"],
+  ["Cookie settings", "/privacy#cookies"],
+] as const;
+
 export function SiteFooter() {
   return (
-    <footer className="bg-masthead text-white [&_a:hover]:underline">
-      <div className="mx-auto grid max-w-[1440px] gap-12 px-6 py-16 sm:px-10 lg:grid-cols-[1.4fr_1fr_1fr_1fr] lg:px-16 lg:py-20">
-        <div><GalleryHomeLink className="font-serif text-3xl font-semibold">Habel Resin Art Gallery</GalleryHomeLink><p className="mt-4 max-w-xs text-base leading-7">Original works shaped by colour, light and the quiet beauty of the handmade.</p></div>
-        <div><h2 className="gallery-label text-gold">Explore</h2><ul className="mt-4 space-y-3"><li><Link href="/shop">All artwork</Link></li><li><Link href="/custom-artwork">Commission a piece</Link></li><li><Link href="/our-story">Our story</Link></li></ul></div>
-        <div><h2 className="gallery-label text-gold">Care</h2><ul className="mt-4 space-y-3"><li><Link href="/shipping">Shipping & delivery</Link></li><li><Link href="/returns">Returns</Link></li><li><Link href="/privacy">Privacy</Link></li><li><Link href="/privacy#cookies">Cookie settings</Link></li><li><Link href="/terms">Terms</Link></li></ul></div>
-        <div><h2 className="gallery-label text-gold">Say hello</h2><p className="mt-4 leading-7">Kenya</p><Link href="/contact" className="mt-3 inline-block underline underline-offset-4">Contact the studio</Link></div>
+    <footer className="bg-masthead text-white underline-offset-4 [&_a:hover]:underline [&_a:focus-visible]:underline">
+      <div className="mx-auto grid max-w-[1440px] items-center gap-x-8 px-4 py-2 sm:px-8 md:grid-cols-[auto_minmax(0,1fr)] lg:px-16">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 md:flex-col md:items-start">
+          <GalleryHomeLink className="inline-flex min-h-8 items-center font-serif text-xl font-semibold pointer-coarse:min-h-11">Habel Resin Art Gallery</GalleryHomeLink>
+          <small className="text-xs text-gold">© {new Date().getFullYear()} · Kenya</small>
+        </div>
+        <nav aria-label="Footer" className="border-t border-white/25 pt-1 md:border-0 md:pt-0">
+          <ul className="flex flex-wrap items-center gap-x-3 md:justify-end md:gap-x-4">
+            {links.map(([label, href]) => <li key={href}>
+              <Link href={href} className="inline-flex min-h-8 items-center text-[0.8125rem] leading-5 pointer-coarse:min-h-11 pointer-coarse:min-w-11">{label}</Link>
+            </li>)}
+          </ul>
+        </nav>
       </div>
-      <div className="border-t border-white/25 px-6 py-5 text-center text-sm">© {new Date().getFullYear()} Habel Resin Art Gallery</div>
     </footer>
   );
 }
