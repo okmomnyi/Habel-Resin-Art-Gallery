@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { QRCodeSVG } from "qrcode.react";
 
 type Status = { secondFactorVerified: boolean; needsEnrollment: boolean; passwordVerificationFresh: boolean };
 
@@ -54,9 +55,13 @@ export function AdminMfaPanel() {
 
   async function startEnrollment() {
     const result = await perform("/api/auth/admin/mfa/setup");
-    if (!result?.data) return;
-    setSecret(String(result.data.secret));
-    setOtpauth(String(result.data.otpauthUri));
+    if (!result) return;
+    if (typeof result.data?.secret !== "string" || typeof result.data.otpauthUri !== "string" || !result.data.otpauthUri.startsWith("otpauth://totp/")) {
+      setError("Could not read the authenticator setup. Please begin setup again.");
+      return;
+    }
+    setSecret(result.data.secret);
+    setOtpauth(result.data.otpauthUri);
   }
 
   async function submitCode(event: FormEvent<HTMLFormElement>) {
@@ -64,8 +69,14 @@ export function AdminMfaPanel() {
     if (!status) return;
     if (status.needsEnrollment) {
       const result = await perform("/api/auth/admin/mfa/confirm", { code });
-      if (!result?.data) return;
-      setRecoveryCodes(result.data.recoveryCodes as string[]);
+      if (!result) return;
+      const codes = result.data?.recoveryCodes;
+      if (result.data?.enrolled !== true || !Array.isArray(codes) || !codes.length || !codes.every((value): value is string => typeof value === "string")) {
+        setError("Could not read the enrollment confirmation. Sign in again to check your authenticator status.");
+        return;
+      }
+      setRecoveryCodes(codes);
+      setSecret(""); setOtpauth(""); setCode("");
       setAcknowledged(false);
       setMessage("Authenticator verified. Store your recovery codes now; they will not be shown again.");
       setStatus({ secondFactorVerified: true, needsEnrollment: false, passwordVerificationFresh: false });
@@ -88,17 +99,19 @@ export function AdminMfaPanel() {
       {status?.needsEnrollment && !status.passwordVerificationFresh && !secret && <Link href="/auth/login" className="mt-3 inline-block text-sm underline underline-offset-4">Sign in again</Link>}
 
       {secret && !recoveryCodes && <div className="mt-6 space-y-4 border border-border bg-ivory p-5">
-        <p className="text-xs font-medium">Add this account in your authenticator app</p>
-        <p className="break-all font-mono text-sm tracking-wider">{secret}</p>
-        <p className="text-xs leading-5 text-muted">Or enter this setup URI manually:</p>
-        <p className="break-all font-mono text-[11px] leading-5 text-muted">{otpauth}</p>
+        <p className="text-sm font-semibold">In your authenticator app, choose Add account, then Scan QR code.</p>
+        <QRCodeSVG value={otpauth} size={256} marginSize={4} level="M" bgColor="#ffffff" fgColor="#000000" role="img" aria-label="Authenticator setup QR code" className="mx-auto block h-auto w-full max-w-64"/>
+        <details className="text-sm"><summary className="cursor-pointer font-semibold">Can’t scan? Enter the setup key</summary>
+          <p className="mt-2 text-gallery-copy">Choose a time-based key and enter:</p>
+          <p className="mt-2 select-all break-all font-mono">{secret}</p>
+        </details>
         <form onSubmit={submitCode} className="space-y-4">
           <label className="block text-xs">Enter the app’s six-digit code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} className="mt-2 h-12 w-full border border-border bg-surface px-3 font-mono text-lg tracking-[0.3em]"/></label>
           <button disabled={busy || code.length !== 6} className="bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-on-action disabled:opacity-50">Confirm and enable MFA</button>
         </form>
       </div>}
 
-      {status && !status.needsEnrollment && <form onSubmit={submitCode} className="mt-7 space-y-4">
+      {status && !status.needsEnrollment && !recoveryCodes && <form onSubmit={submitCode} className="mt-7 space-y-4">
         <label className="block text-xs">Authenticator or recovery code<input required minLength={6} maxLength={32} autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.toUpperCase().slice(0, 32))} className="mt-2 h-12 w-full border border-border px-3 font-mono text-lg tracking-wider"/></label>
         <button disabled={busy || code.length < 6} className="bg-charcoal px-5 py-3 text-xs uppercase tracking-[0.12em] text-on-action disabled:opacity-50">{busy ? "Verifying…" : "Verify and continue"}</button>
       </form>}

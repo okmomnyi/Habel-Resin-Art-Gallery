@@ -25,6 +25,14 @@ Signed-in customers stay in the storefront at `/account`. Overview shows the lat
 - Product images: Cloudflare R2. Set the S3-compatible credentials and a public custom-domain base URL. Admin image uploads pass through the authenticated app server, so browser-side R2 CORS is not required.
 - Email: Brevo.
 
+## Admin team and authenticator setup
+
+The first administrator still uses `npm run admin:bootstrap`. On first sign-in choose **Begin setup**, scan the QR code in a TOTP authenticator (or use the manual key), enter one six-digit code, and save the recovery codes. The QR is rendered in the browser, never by an external QR service. Already-enrolled admins continue using their existing authenticator.
+
+To enable invitations, sign in as the studio owner with MFA and open **Admin → Team**. When no owner is configured, this page shows the signed-in admin’s own user ID. Set `ADMIN_OWNER_USER_ID` to the verified owner’s UUID in the server environment and restart/redeploy. Leaving it unset disables invitations; an invite never grants owner privileges. Set `APP_URL` to the public HTTPS origin in production and configure the Brevo transactional sender.
+
+The owner can email, replace, or revoke a 24-hour single-use invitation. New recipients create a password; existing customers must present the invitation **and** confirm their current password. Promotion retains the same user and orders, ends old customer sessions, and switches the account to admin rather than providing a dual-role account. Every recipient must complete MFA before accessing the dashboard. No schema migration is required.
+
 ## Showcase catalog
 
 Run `npm run catalog:seed-showcase` only when you want to populate the storefront with preview content. It creates three clearly marked sample products with zero stock, three sample categories, and illustrative Pexels photos by Jill Burrow, Mavluda Tashbaeva, Merve Bayar, and Thirdman. [Pexels license](https://www.pexels.com/license/). Replace the sample copy and photos with approved studio inventory before accepting orders.

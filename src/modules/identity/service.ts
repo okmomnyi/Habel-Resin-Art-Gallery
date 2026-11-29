@@ -323,7 +323,7 @@ export async function confirmAdminMfaEnrollment(code: string): Promise<string[]>
   }
   await prisma.$transaction(async (tx) => {
     const marked = await tx.adminAuthFactor.updateMany({
-      where: { id: pending.id, userId: session.userId, verifiedAt: null, consumedAt: null },
+      where: { id: pending.id, userId: session.userId, encryptedSecretReference: pending.encryptedSecretReference, verifiedAt: null, consumedAt: null },
       data: { verifiedAt: now, lastTotpCounter: matchedCounter },
     });
     if (marked.count !== 1) throw new IdentityError("MFA_ENROLLMENT_CONFLICT", "Authenticator setup has changed; start again", 409);
@@ -531,7 +531,7 @@ export async function deleteAddress(actor: Actor, addressId: string) {
   });
 }
 
-function appUrl(): string {
+export function appUrl(): string {
   const candidate = process.env.APP_URL || "http://localhost:3000";
   try {
     const url = new URL(candidate);
