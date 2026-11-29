@@ -113,6 +113,18 @@ body {
 
 :focus-visible { outline: 2px solid var(--color-sage); outline-offset: 3px; }
 
+:where(a[href], button, summary, input, select, textarea, label, [role="button"]) {
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse) {
+  :where(button, summary, input[type="submit"], input[type="button"], [role="button"]) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  :where(a[href], button:enabled, summary):active { opacity: 0.8; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

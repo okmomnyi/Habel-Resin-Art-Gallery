@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Cormorant_Garamond, Manrope } from "next/font/google";
 import { AppThemeBar } from "@/components/ThemeToggle";
 import { ThemeScript } from "@/components/ThemeScript";
+import { CookiePreferences } from "@/components/CookiePreferences";
 import "./globals.css";
 
 const display = Cormorant_Garamond({ subsets: ["latin"], variable: "--font-display", display: "swap" });
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <ThemeScript/>
         <AppThemeBar/>
         {children}
+        <CookiePreferences/>
       </body>
     </html>
   );

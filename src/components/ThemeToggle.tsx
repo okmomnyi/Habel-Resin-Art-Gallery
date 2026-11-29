@@ -2,6 +2,7 @@
 
 import { useSelectedLayoutSegment } from "next/navigation";
 import { GalleryIcon } from "./GalleryIcon";
+import { rememberTheme } from "@/lib/cookie-preferences";
 
 export function AppThemeBar() {
   const segment = useSelectedLayoutSegment();
@@ -16,8 +17,8 @@ export function ThemeToggle({ iconOnly = false }: { iconOnly?: boolean }) {
     const root = document.documentElement;
     const isDark = root.dataset.theme ? root.dataset.theme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
     const theme = isDark ? "light" : "dark";
-    document.cookie = `gallery-theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
     root.dataset.theme = theme;
+    rememberTheme(theme);
   }
   return <button type="button" onClick={toggle} className={iconOnly ? "nav-action" : "inline-flex min-h-10 shrink-0 items-center rounded-sm px-2 text-sm font-semibold hover:underline"}>
     <span className="theme-in-light items-center gap-2" title="Dark mode"><GalleryIcon name="moon"/><span className={iconOnly ? "sr-only" : undefined}>Dark mode</span></span>

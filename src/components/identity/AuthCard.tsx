@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { rateLimitRetryMessage } from "@/modules/identity/rate-limit-message";
+import { PasswordField } from "./PasswordField";
 
 type Mode = "register" | "login" | "forgot" | "reset";
 type RegistrationOutcome = { status: "created" | "already_registered" | "verification_resent"; emailDelivery: "sent" | "failed" | "unavailable" | "not_attempted" };
@@ -88,11 +89,11 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
           {registrationOutcome.status === "already_registered" && <Link href="/auth/forgot-password" className="gallery-link">Reset password</Link>}
           {(registrationOutcome.status === "created" || registrationOutcome.status === "verification_resent") && registrationOutcome.emailDelivery !== "sent" && <Link href="/account?section=profile#verification" className="gallery-link">Open profile to resend email</Link>}
         </div>
-      </div> : <form onSubmit={submit} className="mt-8 space-y-5">
+      </div> : <form method="post" onSubmit={submit} className="mt-8 space-y-5">
         {mode === "register" && <Field label="Full name" name="name" autoComplete="name" required minLength={2} maxLength={100} />}
         {(mode === "register" || mode === "login" || mode === "forgot") && <Field label="Email address" name="email" type="email" autoComplete="email" required maxLength={254} />}
-        {(mode === "register" || mode === "login" || mode === "reset") && <Field label="Password" name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 12} maxLength={128} />}
-        {mode === "register" && <Field label="Confirm password" name="confirmPassword" type="password" autoComplete="new-password" required minLength={12} maxLength={128} />}
+        {(mode === "register" || mode === "login" || mode === "reset") && <PasswordField label="Password" name="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={mode === "login" ? 1 : 12}/>}
+        {mode === "register" && <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" minLength={12}/>}
         {mode === "reset" && !token && <Field label="Secure link token" name="token" required minLength={32} maxLength={128} />}
         {mode === "reset" && token && <p className="text-xs text-muted">A secure link is ready. Confirm below to continue.</p>}
         {error && <p role="alert" className="text-sm text-status-error">{error}</p>}

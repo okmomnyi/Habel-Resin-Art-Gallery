@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PasswordField } from "./PasswordField";
 
 type Invite = { email: string; account: "new" | "existing" };
 
@@ -62,8 +63,8 @@ export function AcceptAdminInvite() {
       <p className="mt-3 text-sm leading-6 text-muted">{invite.account === "new" ? "Choose your administrator password, then connect an authenticator app." : "Confirm your current customer password to switch this account to administration. Your records stay linked to this email, existing sessions will be signed out, and you’ll use the admin area instead of the customer dashboard."}</p>
       <form method="post" onSubmit={accept} className="mt-6 space-y-4 text-sm font-semibold">
         {invite.account === "new" && <label className="block">Full name<input name="name" required autoComplete="name" minLength={2} maxLength={100} className={field}/></label>}
-        <label className="block">{invite.account === "new" ? "New password (at least 16 characters)" : "Current password"}<input name="password" type="password" required autoComplete={invite.account === "new" ? "new-password" : "current-password"} minLength={invite.account === "new" ? 16 : 1} maxLength={128} className={field}/></label>
-        {invite.account === "new" && <label className="block">Confirm password<input name="confirmPassword" type="password" required autoComplete="new-password" maxLength={128} className={field}/></label>}
+        <PasswordField label={invite.account === "new" ? "New password (at least 16 characters)" : "Current password"} name="password" autoComplete={invite.account === "new" ? "new-password" : "current-password"} minLength={invite.account === "new" ? 16 : 1}/>
+        {invite.account === "new" && <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" minLength={16}/>}
         <button disabled={busy} className="gallery-button w-full">{busy ? "Accepting…" : "Accept and set up authenticator"}</button>
       </form>
     </> : !error && <p role="status" className="mt-4 text-sm">Checking invitation…</p>}
