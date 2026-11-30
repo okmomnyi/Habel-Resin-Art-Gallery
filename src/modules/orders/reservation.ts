@@ -1,11 +1,16 @@
-export const DEFAULT_RESERVATION_MINUTES = 30;
+export const RESERVATION_MS = 10 * 60_000;
+export const MAX_CHECKOUT_QUANTITY = 20;
 
-export function getPendingOrderExpiry(now = new Date(), configuredMinutes = process.env.CHECKOUT_RESERVATION_MINUTES): Date {
-  const minutes = configuredMinutes === undefined || configuredMinutes.trim() === ""
-    ? DEFAULT_RESERVATION_MINUTES
-    : Number(configuredMinutes);
-  if (!Number.isSafeInteger(minutes) || minutes < 5 || minutes > 24 * 60) {
-    throw new Error("CHECKOUT_RESERVATION_WINDOW_INVALID");
-  }
-  return new Date(now.getTime() + minutes * 60_000);
+export function getPendingOrderExpiry(now = new Date()): Date {
+  return new Date(now.getTime() + RESERVATION_MS);
+}
+
+/** Cap pre-existing reservations too, including orders without a stored deadline. */
+export function reservationDeadline(order: { createdAt: Date; expiresAt: Date | null }): Date {
+  const maximum = getPendingOrderExpiry(order.createdAt);
+  return order.expiresAt && order.expiresAt < maximum ? order.expiresAt : maximum;
+}
+
+export function cartQuantityLimit(available: number | null | undefined): number {
+  return Math.min(available ?? MAX_CHECKOUT_QUANTITY, MAX_CHECKOUT_QUANTITY);
 }

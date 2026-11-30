@@ -12,8 +12,12 @@ import { formatKes, parseKes } from "@/modules/orders/money";
 import { calculateCheckoutTotals, decimalPercentageToBasisPoints } from "@/modules/checkout/pricing";
 import { calculateVat } from "@/modules/orders/money";
 import { getPendingOrderExpiry } from "@/modules/orders/reservation";
+import { attemptCommerceMail, queueCommerceMail } from "@/modules/communications/commerce-mail";
+import { withPhotos } from "@/modules/storage/customer-submission";
+import { requireAdminActor } from "./auth";
 
 export async function listAdminCoupons() {
+  await requireAdminActor();
   return prisma.coupon.findMany({
     include: { _count: { select: { redemptions: true } } },
     orderBy: [{ isActive: "desc" }, { createdAt: "desc" }],
@@ -52,6 +56,7 @@ export async function setAdminCouponActive(actorId: string, id: string, isActive
 }
 
 export async function dashboardOverview(now = new Date()) {
+  await requireAdminActor();
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const month = new Date(now.getFullYear(), now.getMonth(), 1);
   const [paidAll, paidToday, paidMonth, externalAll, externalToday, externalMonth, pendingOrders, dispatchOrders, customRequests, recentOrders, recentExternal, inventory] = await Promise.all([
@@ -85,6 +90,7 @@ export async function dashboardOverview(now = new Date()) {
 }
 
 export async function listAdminProducts(query?: string) {
+  await requireAdminActor();
   return prisma.product.findMany({ where: { ...(query ? { OR: [{ name: { contains: query, mode: "insensitive" as const } }, { sku: { contains: query, mode: "insensitive" as const } }] } : {}) }, include: { category: { select: { name: true } }, inventory: { select: { quantityOnHand: true, quantityReserved: true, lowStockThreshold: true, variantId: true } } }, orderBy: { updatedAt: "desc" }, take: 200 });
 }
 
@@ -147,6 +153,7 @@ export async function restoreProduct(actorId: string, id: string) {
 }
 
 export async function listAdminCategories() {
+  await requireAdminActor();
   return prisma.category.findMany({ include: { _count: { select: { products: true } } }, orderBy: [{ displayOrder: "asc" }, { name: "asc" }] });
 }
 
@@ -190,11 +197,13 @@ export async function recordAdminExternalSale(actorId: string, idempotencyKey: s
 }
 
 export async function listAdminOrders(query?: string, status?: OrderStatus) {
+  await requireAdminActor();
   return prisma.order.findMany({ where: { ...(status ? { status } : {}), ...(query ? { OR: [{ orderNumber: { contains: query, mode: "insensitive" as const } }, { user: { name: { contains: query, mode: "insensitive" as const } } }] } : {}) }, include: { user: { select: { name: true, email: true, phone: true } }, items: true, payments: { orderBy: { createdAt: "desc" }, take: 1 }, shipments: { orderBy: { createdAt: "desc" }, take: 1 } }, orderBy: { createdAt: "desc" }, take: 200 });
 }
 
 export async function getAdminOrder(id: string) {
-  return prisma.order.findUnique({ where: { id }, include: { user: { select: { name: true, email: true, phone: true } }, address: true, items: true, payments: { orderBy: { createdAt: "desc" } }, shipments: { orderBy: { createdAt: "desc" } }, statusHistory: { orderBy: { createdAt: "desc" } } } });
+  await requireAdminActor();
+  return prisma.order.findUnique({ where: { id }, include: { user: { select: { name: true, email: true, phone: true } }, quotation: { select: { customRequest: { select: { trackingNumber: true } } } }, notifications: { where: { provider: "commerce-brevo", notificationType: "PAYMENT_CONFIRMATION" }, select: { id: true }, take: 1 }, address: true, items: true, payments: { orderBy: { createdAt: "desc" } }, shipments: { orderBy: { createdAt: "desc" } }, statusHistory: { orderBy: { createdAt: "desc" } } } });
 }
 
 export async function updateAdminOrderStatus(actorId: string, id: string, next: OrderStatus, note?: string) {
@@ -219,8 +228,9 @@ export async function updateAdminOrderStatus(actorId: string, id: string, next: 
 
 export async function saveAdminManualShipment(actorId: string, orderId: string, input: Parameters<typeof recordManualShipmentInTransaction>[1]["record"], shipmentId?: string) {
   return prisma.$transaction(async (tx) => {
-    const shipment = await recordManualShipmentInTransaction(tx, { actorId, orderId, shipmentId, record: input });
     const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
+    if (order.status === "CANCELLED" || order.status === "REFUND_PENDING" || order.status === "REFUNDED") throw new Error("ORDER_CLOSED");
+    const shipment = await recordManualShipmentInTransaction(tx, { actorId, orderId, shipmentId, record: input });
     const impliedOrderStatus = shipment.status === "DISPATCHED" ? OrderStatus.DISPATCHED : shipment.status === "DELIVERED" ? OrderStatus.DELIVERED : undefined;
     if (impliedOrderStatus && order.status !== impliedOrderStatus) {
       transitionOrder(order.status as never, impliedOrderStatus as never);
@@ -233,17 +243,25 @@ export async function saveAdminManualShipment(actorId: string, orderId: string, 
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
 
-export async function listAdminCustomRequests() {
-  return prisma.customRequest.findMany({ include: { user: { select: { name: true, email: true } }, attachments: true, quotations: { orderBy: { createdAt: "desc" } } }, orderBy: { createdAt: "desc" }, take: 200 });
+export async function listAdminCustomRequests(trackingNumber?: string) {
+  await requireAdminActor();
+  return prisma.customRequest.findMany({ where: { trackingNumber }, include: { user: { select: { name: true, email: true } }, attachments: { select: { id: true } }, quotations: { orderBy: { createdAt: "desc" } } }, orderBy: { createdAt: "desc" }, take: 200 });
 }
 
-export async function setCustomRequestStatus(actorId: string, id: string, status: "UNDER_REVIEW" | "NEEDS_INFORMATION" | "CANCELLED", note?: string) {
-  return prisma.$transaction(async (tx) => {
-    const request = await tx.customRequest.findUniqueOrThrow({ where: { id }, include: { user: { select: { email: true, name: true, id: true } } } });
-    const updated = await tx.customRequest.update({ where: { id }, data: { status } });
-    await tx.auditLog.create({ data: { actorId, action: "CUSTOM_REQUEST_STATUS_CHANGED", entityType: "CustomRequest", entityId: id, beforeData: { status: request.status }, afterData: { status, note } } });
-    return { updated, user: request.user };
+export async function setCustomRequestStatus(actorId: string, id: string, status: "UNDER_REVIEW" | "NEEDS_INFORMATION" | "CANCELLED" | "DECLINED", note?: string) {
+  const reason = note?.trim();
+  if (status === "DECLINED" && (!reason || reason.length < 5 || reason.length > 500)) throw new Error("CUSTOM_REJECTION_REASON_REQUIRED");
+  const updated = await prisma.$transaction(async tx => {
+    const request = await tx.customRequest.findUniqueOrThrow({ where: { id } });
+    if (["CANCELLED", "DECLINED", "ACCEPTED", "EXPIRED", "CONVERTED"].includes(request.status)) throw new Error("CUSTOM_REQUEST_CLOSED");
+    const changed = await tx.customRequest.updateMany({ where: { id, status: request.status }, data: { status, ...(status === "DECLINED" ? { rejectionReason: reason } : {}) } });
+    if (!changed.count) throw new Error("CUSTOM_REQUEST_CONFLICT");
+    if (status === "DECLINED" || status === "CANCELLED") await tx.quotation.updateMany({ where: { customRequestId: id, status: { in: ["DRAFT", "SENT"] } }, data: { status: "CANCELLED" } });
+    if (status === "DECLINED") await queueCommerceMail(tx, `art-declined:${id}`, request.userId);
+    await tx.auditLog.create({ data: { actorId, action: "CUSTOM_REQUEST_STATUS_CHANGED", entityType: "CustomRequest", entityId: id, beforeData: { status: request.status }, afterData: { status, note: reason } } });
+    return tx.customRequest.findUniqueOrThrow({ where: { id } });
   });
+  return { updated, emailDelivery: status === "DECLINED" ? await attemptCommerceMail(`art-declined:${id}`) : undefined };
 }
 
 export async function issueQuotation(actorId: string, id: string, input: { description: string; amount: string; deliveryAmount: string; preparationDays: number; deliveryTerms: string; specialConditions?: string; expiresAt: Date }) {
@@ -251,13 +269,13 @@ export async function issueQuotation(actorId: string, id: string, input: { descr
   if (parseKes(input.amount) <= 0n) throw new Error("QUOTATION_AMOUNT_MUST_BE_POSITIVE");
   const result = await prisma.$transaction(async (tx) => {
     const request = await tx.customRequest.findUniqueOrThrow({ where: { id }, include: { user: { select: { email: true, name: true, id: true } } } });
-    if (["CANCELLED", "DECLINED", "CONVERTED"].includes(request.status)) throw new Error("CUSTOM_REQUEST_CLOSED");
+    const open = await tx.customRequest.updateMany({ where: { id, status: { in: ["SUBMITTED", "UNDER_REVIEW", "NEEDS_INFORMATION", "QUOTED"] } }, data: { status: "QUOTED" } });
+    if (!open.count) throw new Error("CUSTOM_REQUEST_CLOSED");
     const quotation = await tx.quotation.create({ data: { customRequestId: id, description: input.description, amount: formatKes(parseKes(input.amount)), deliveryAmount: formatKes(parseKes(input.deliveryAmount)), currency: "KES", preparationDays: input.preparationDays, deliveryTerms: input.deliveryTerms, specialConditions: input.specialConditions, expiresAt: input.expiresAt, status: QuotationStatus.SENT, sentAt: new Date(), createdById: actorId } });
-    await tx.customRequest.update({ where: { id }, data: { status: "QUOTED" } });
     await tx.auditLog.create({ data: { actorId, action: "QUOTATION_SENT", entityType: "Quotation", entityId: quotation.id, afterData: { customRequestId: id, amount: quotation.amount.toFixed(2), expiresAt: quotation.expiresAt.toISOString() } } });
-    return { quotation, user: request.user };
+    return { quotation, user: request.user, trackingNumber: request.trackingNumber };
   });
-  const url = `${process.env.APP_URL || "http://localhost:3000"}/account/custom-requests`;
+  const url = `${process.env.APP_URL || "http://localhost:3000"}/account?section=commissions&tracking=${result.trackingNumber}`;
   await sendIdentityEmail({ userId: result.user.id, to: result.user.email, type: NotificationType.QUOTATION_NOTIFICATION, subject: "A quotation is ready for your artwork request", html: identityEmailTemplate("Your artwork quotation is ready", `Hello ${result.user.name}, the studio has prepared a quotation for your custom artwork request. Artwork: KSh ${result.quotation.amount.toFixed(2)}. Delivery: KSh ${result.quotation.deliveryAmount.toFixed(2)}. Review the timing and terms in your account.`, url) });
   return result.quotation;
 }
@@ -267,7 +285,7 @@ export async function answerQuotation(customerId: string, quotationId: string, a
     const quotation = await tx.quotation.findUnique({ where: { id: quotationId }, include: { customRequest: true, order: { select: { id: true, orderNumber: true, totalAmount: true, currency: true } } } });
     if (!quotation || quotation.customRequest.userId !== customerId) throw new Error("QUOTATION_NOT_FOUND");
     if (quotation.status === QuotationStatus.ACCEPTED && quotation.order) return { id: quotation.id, status: QuotationStatus.ACCEPTED, orderId: quotation.order.id, orderNumber: quotation.order.orderNumber, totalAmount: quotation.order.totalAmount.toFixed(2), currency: quotation.order.currency };
-    if (quotation.status !== QuotationStatus.SENT || quotation.expiresAt <= new Date()) throw new Error("QUOTATION_UNAVAILABLE");
+    if (quotation.status !== QuotationStatus.SENT || quotation.expiresAt <= new Date() || ["DECLINED", "CANCELLED", "CONVERTED", "EXPIRED"].includes(quotation.customRequest.status)) throw new Error("QUOTATION_UNAVAILABLE");
     const next = accept ? QuotationStatus.ACCEPTED : QuotationStatus.DECLINED;
     if (!accept) {
       await tx.quotation.update({ where: { id: quotation.id }, data: { status: next, respondedAt: new Date() } });
@@ -310,24 +328,35 @@ export async function answerQuotation(customerId: string, quotationId: string, a
 
 export async function createCustomRequest(customerId: string, input: {
   artworkType: string; description: string; preferredDimensions?: string; preferredColours?: string; budgetMin?: string; budgetMax?: string; deliveryLocation: string; additionalNotes?: string;
-}) {
+}, photos: File[] = []) {
   if (input.budgetMin && input.budgetMax && parseKes(input.budgetMin) > parseKes(input.budgetMax)) throw new Error("BUDGET_RANGE_INVALID");
-  return prisma.customRequest.create({ data: { userId: customerId, artworkType: input.artworkType, description: input.description, preferredDimensions: input.preferredDimensions, preferredColours: input.preferredColours, budgetMin: input.budgetMin ? formatKes(parseKes(input.budgetMin)) : null, budgetMax: input.budgetMax ? formatKes(parseKes(input.budgetMax)) : null, deliveryLocation: input.deliveryLocation, additionalNotes: input.additionalNotes } });
+  const request = await withPhotos("commission", photos, attachments => prisma.$transaction(async tx => {
+    const record = await tx.customRequest.create({ data: { userId: customerId, artworkType: input.artworkType, description: input.description, preferredDimensions: input.preferredDimensions, preferredColours: input.preferredColours, budgetMin: input.budgetMin ? formatKes(parseKes(input.budgetMin)) : null, budgetMax: input.budgetMax ? formatKes(parseKes(input.budgetMax)) : null, deliveryLocation: input.deliveryLocation, additionalNotes: input.additionalNotes, attachments: { create: attachments } } });
+    await queueCommerceMail(tx, `art-received:${record.id}`, customerId);
+    return record;
+  }));
+  return { ...request, emailDelivery: await attemptCommerceMail(`art-received:${request.id}`) };
 }
 
-export async function createCustomerReturn(customerId: string, input: { orderId: string; reason: ReturnReason; description: string }) {
-  return prisma.$transaction(async (tx) => {
+export async function createCustomerReturn(customerId: string, input: { orderId: string; reason: ReturnReason; description: string }, photos: File[] = []) {
+  if (photos.length) {
+    const eligible = await prisma.order.findFirst({ where: { id: input.orderId, userId: customerId }, select: { status: true } });
+    if (!eligible) throw new Error("ORDER_NOT_FOUND");
+    if (eligible.status !== "DELIVERED") throw new Error("RETURN_REQUIRES_DELIVERED_ORDER");
+  }
+  return withPhotos("return", photos, attachments => prisma.$transaction(async (tx) => {
     const order = await tx.order.findFirst({ where: { id: input.orderId, userId: customerId }, select: { id: true, orderNumber: true, status: true } });
     if (!order) throw new Error("ORDER_NOT_FOUND");
     if (order.status !== OrderStatus.DELIVERED) throw new Error("RETURN_REQUIRES_DELIVERED_ORDER");
-    const request = await tx.returnRequest.create({ data: { orderId: order.id, userId: customerId, reason: input.reason, description: input.description } });
+    const request = await tx.returnRequest.create({ data: { orderId: order.id, userId: customerId, reason: input.reason, description: input.description, attachments: { create: attachments } } });
     await tx.auditLog.create({ data: { actorId: customerId, action: "CUSTOMER_RETURN_REQUESTED", entityType: "ReturnRequest", entityId: request.id, afterData: { orderNumber: order.orderNumber, reason: request.reason } } });
     return request;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 }
 
 export async function listAdminReturns() {
-  return prisma.returnRequest.findMany({ include: { user: { select: { name: true, email: true } }, order: { select: { orderNumber: true, status: true, totalAmount: true, currency: true } } }, orderBy: { submittedAt: "desc" }, take: 200 });
+  await requireAdminActor();
+  return prisma.returnRequest.findMany({ include: { user: { select: { name: true, email: true } }, attachments: { select: { id: true } }, order: { select: { orderNumber: true, status: true, totalAmount: true, currency: true } } }, orderBy: { submittedAt: "desc" }, take: 200 });
 }
 
 export async function resolveAdminReturn(actorId: string, id: string, input: { status: string; decision?: string; resolution?: string; refundAmount?: string; refundSentConfirmed?: boolean }) {

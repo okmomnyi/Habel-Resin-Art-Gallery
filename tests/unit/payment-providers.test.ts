@@ -90,3 +90,12 @@ test("Daraja rejects callback IDs that do not reconcile and never processes card
   assert.throws(() => getPaymentProvider("card"), /PAYMENT_PROVIDER_UNSUPPORTED/);
   assert.throws(() => getPaymentProvider("paystack"), /PAYMENT_PROVIDER_UNSUPPORTED/);
 });
+
+test("an unanswered STK query is not a successful payment even if a callback claims success", async () => {
+  configure();
+  globalThis.fetch = async (input) => Response.json(String(input).includes("/oauth/")
+    ? { access_token: "test" }
+    : { ResponseCode: "0", CheckoutRequestID: "ws_CO_12345678" });
+  const callback = { Body: { stkCallback: { CheckoutRequestID: "ws_CO_12345678", ResultCode: 0 } } };
+  await assert.rejects(new DarajaProvider().verifyWebhook(new TextEncoder().encode(JSON.stringify(callback))), /MPESA_QUERY_NOT_FINAL/);
+});

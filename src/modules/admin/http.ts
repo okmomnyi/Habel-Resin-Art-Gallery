@@ -12,7 +12,6 @@ export function adminJsonError(error: unknown): Response {
   if (error instanceof AuthorizationError) return Response.json({ error: { code: error.code, message: error.message } }, { status: error.code === "UNAUTHENTICATED" ? 401 : 403 });
   if (error instanceof IntegrationNotConfiguredError) return Response.json({ error: { code: error.code, message: "This service is not configured." } }, { status: 503 });
   if (error instanceof AdminError) return Response.json({ error: { code: error.code, message: error.message } }, { status: error.status });
-  if (error instanceof Error && error.message === "CHECKOUT_RESERVATION_WINDOW_INVALID") return Response.json({ error: { code: error.message, message: "Checkout reservation window configuration is invalid." } }, { status: 503 });
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === "P2002") return Response.json({ error: { code: "DUPLICATE_VALUE", message: "A record with that value already exists" } }, { status: 409 });
     if (error.code === "P2025") return Response.json({ error: { code: "NOT_FOUND", message: "The requested record was not found" } }, { status: 404 });

@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/db";
+import { requireAdminPageActor } from "@/modules/admin/auth";
 import { ExternalSaleEntry } from "@/components/admin/ExternalSaleEntry";
 
 export default async function AdminExternalSalesPage() {
+  await requireAdminPageActor();
   const [products, recent] = await Promise.all([
     prisma.product.findMany({ where: { productType: "READY_MADE", stockTrackingEnabled: true, deletedAt: null }, include: { inventory: { where: { variantId: null }, take: 1 } }, orderBy: { name: "asc" } }),
     prisma.externalSale.findMany({ take: 30, orderBy: { soldAt: "desc" }, include: { createdBy: { select: { name: true } }, items: true } }),

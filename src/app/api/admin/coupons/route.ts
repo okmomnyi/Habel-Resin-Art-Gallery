@@ -5,7 +5,6 @@ import { createAdminCoupon, listAdminCoupons } from "@/modules/admin/service";
 
 export async function GET() {
   try {
-    await requireAdminActor();
     const data = await listAdminCoupons();
     return Response.json({ data }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return adminJsonError(error); }

@@ -1,6 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareProductImageUpload, detectImageMime, validateProductImageObject } from "../../src/modules/storage/r2.ts";
+import { randomBytes, randomUUID } from "node:crypto";
+import { customerObjectKey, openCustomerFile, sealCustomerFile } from "../../src/modules/storage/customer-files.ts";
+
+test("private bucket objects require the right key, object identity, and unmodified ciphertext", () => {
+  const previous = process.env.R2_CUSTOMER_ENCRYPTION_KEY;
+  const key = customerObjectKey(randomUUID()), original = Buffer.from("private sample bytes");
+  try {
+    delete process.env.R2_CUSTOMER_ENCRYPTION_KEY;
+    assert.throws(() => sealCustomerFile(key, original));
+    process.env.R2_CUSTOMER_ENCRYPTION_KEY = randomBytes(32).toString("base64url");
+    const sealed = sealCustomerFile(key, original);
+    assert.deepEqual(openCustomerFile(key, sealed), original);
+    assert(!sealed.includes(original));
+    assert.throws(() => openCustomerFile(customerObjectKey(randomUUID()), sealed));
+    sealed[sealed.length - 1] ^= 1;
+    assert.throws(() => openCustomerFile(key, sealed));
+  } finally {
+    if (previous === undefined) delete process.env.R2_CUSTOMER_ENCRYPTION_KEY; else process.env.R2_CUSTOMER_ENCRYPTION_KEY = previous;
+  }
+});
 
 const keys = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME", "R2_PUBLIC_BASE_URL"] as const;
 const old = Object.fromEntries(keys.map((key) => [key, process.env[key]]));

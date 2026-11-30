@@ -583,6 +583,8 @@ model OrderStatusHistory {
 
 model CustomRequest {
   id                  String              @id @default(uuid()) @db.Uuid
+  trackingNumber      String              @unique @default(dbgenerated("('ART-'::text || nextval('custom_request_tracking_seq'::regclass)::text)")) @map("tracking_number")
+  rejectionReason     String?             @map("rejection_reason")
   userId              String              @map("user_id") @db.Uuid
   artworkType         String              @map("artwork_type")
   description         String
@@ -796,6 +798,7 @@ model AuditLog {
 
 model ReturnRequest {
   id                    String             @id @default(uuid()) @db.Uuid
+  trackingNumber        String             @unique @default(dbgenerated("('RET-'::text || nextval('return_request_tracking_seq'::regclass)::text)")) @map("tracking_number")
   orderId               String             @map("order_id") @db.Uuid
   userId                String             @map("user_id") @db.Uuid
   reason                ReturnReason

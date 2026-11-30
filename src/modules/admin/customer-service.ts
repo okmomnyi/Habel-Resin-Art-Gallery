@@ -1,9 +1,11 @@
 import "server-only";
 import { PrivacyRequestStatus, PrivacyRequestType, Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
+import { requireAdminActor } from "./auth";
 import { planPrivacyReview } from "./privacy-domain";
 
 export async function listAdminCustomers(query?: string) {
+  await requireAdminActor();
   const term = query?.trim().slice(0, 100);
   return prisma.user.findMany({
     where: { role: "CUSTOMER", ...(term ? { OR: [
@@ -26,6 +28,7 @@ export async function listAdminCustomers(query?: string) {
 }
 
 export async function listAdminPrivacyRequests() {
+  await requireAdminActor();
   return prisma.privacyRequest.findMany({
     include: { assignedTo: { select: { name: true, email: true } } },
     orderBy: [{ status: "asc" }, { receivedAt: "asc" }], take: 300,

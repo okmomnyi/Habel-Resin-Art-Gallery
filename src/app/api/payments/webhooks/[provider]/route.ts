@@ -2,6 +2,7 @@ import { getPaymentProvider } from "@/modules/payments/providers";
 import { applyVerifiedPaymentEvent } from "@/modules/payments/service";
 import { prisma } from "@/lib/db";
 import { IntegrationNotConfiguredError } from "@/modules/payments/contracts";
+import { attemptCommerceMail } from "@/modules/communications/commerce-mail";
 
 export async function POST(_request: Request, context: { params: Promise<{ provider: string }> }) {
   const { provider } = await context.params;
@@ -10,6 +11,7 @@ export async function POST(_request: Request, context: { params: Promise<{ provi
     const adapter = getPaymentProvider(provider);
     const event = await adapter.verifyWebhook(new Uint8Array(await _request.arrayBuffer()), _request.headers);
     const applied = await applyVerifiedPaymentEvent(prisma, adapter, event);
+    if (applied.status === "SUCCEEDED" && !applied.duplicate) await attemptCommerceMail(`receipt:${applied.paymentId}`);
     return Response.json({ received: true, duplicate: applied.duplicate }, { status: 200 });
   } catch (error) {
     if (error instanceof IntegrationNotConfiguredError) return Response.json({ error: { code: error.code } }, { status: 503 });

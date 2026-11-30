@@ -3,6 +3,7 @@
 import { AdminJsonForm } from "@/components/admin/AdminJsonForm";
 
 export function OrderFulfilment(props: { orderId: string; status: string; paymentStatus: string; shipmentId?: string }) {
+  if (["CANCELLED", "REFUND_PENDING", "REFUNDED"].includes(props.status)) return <p className="border border-border bg-surface p-5 text-sm">{props.status === "REFUND_PENDING" ? "Refund review required. Do not dispatch this order. Check its payment reference and status history before arranging a refund." : "This order is closed to fulfilment."}</p>;
   const available = props.status === "CONFIRMED" ? [{ value: "PROCESSING", label: "Processing" }, { value: "CANCELLED", label: "Cancel" }] : props.status === "PROCESSING" ? [{ value: "READY_FOR_DISPATCH", label: "Ready for dispatch" }, { value: "CANCELLED", label: "Cancel" }] : props.status === "READY_FOR_DISPATCH" ? [{ value: "DISPATCHED", label: "Dispatched" }, { value: "CANCELLED", label: "Cancel" }] : props.status === "DISPATCHED" ? [{ value: "DELIVERED", label: "Delivered" }] : props.status === "PENDING_PAYMENT" ? [{ value: "CANCELLED", label: "Cancel order" }] : [];
   const shipmentStatusOptions = ["PENDING", "READY_FOR_DISPATCH", "BOOKED", "DISPATCHED", "IN_TRANSIT", "DELIVERED", "FAILED", "CANCELLED", "RETURNED"].map((value) => ({ value, label: value.replaceAll("_", " ") }));
   return <div className="grid gap-6 md:grid-cols-2">

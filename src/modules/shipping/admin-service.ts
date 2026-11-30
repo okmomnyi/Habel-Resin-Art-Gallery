@@ -1,8 +1,10 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { requireAdminActor } from "@/modules/admin/auth";
 import { formatKes, parseKes } from "@/modules/orders/money";
 
 export async function listAdminShippingOptions() {
+  await requireAdminActor();
   return prisma.shippingOption.findMany({ orderBy: [{ displayOrder: "asc" }, { name: "asc" }] });
 }
 

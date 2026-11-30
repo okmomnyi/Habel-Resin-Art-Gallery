@@ -1,9 +1,11 @@
 import { AdminJsonForm } from "@/components/admin/AdminJsonForm";
 import { listAdminShippingOptions } from "@/modules/shipping/admin-service";
+import { requireAdminPageActor } from "@/modules/admin/auth";
 
 export const metadata = { title: "Delivery options · Studio administration" };
 
 export default async function AdminShippingPage() {
+  await requireAdminPageActor();
   const options = await listAdminShippingOptions();
   return <div>
     <p className="text-[10px] uppercase tracking-[0.2em] text-sage">Order fulfilment</p><h1 className="mt-2 font-serif text-4xl">Delivery options</h1>

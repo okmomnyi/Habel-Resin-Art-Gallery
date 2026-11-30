@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/db";
 import type { StoreCollection, StoreProduct } from "@/components/storefront/types";
 import type { CatalogFilters } from "./filters";
+import { cache } from "react";
+import { releaseDueReservations } from "@/modules/orders/expiration";
+
+const refreshCatalogStock = cache(() => releaseDueReservations());
 
 function toStoreProduct(product: {
   id: string; slug: string; name: string; price: { toFixed: (digits?: number) => string };
@@ -33,6 +37,7 @@ function toStoreProduct(product: {
 
 /** Public product reads are always scoped to published and non-deleted records. */
 export async function getPublicProducts(filters: CatalogFilters = {}, take = 48): Promise<StoreProduct[]> {
+  await refreshCatalogStock();
   const products = await prisma.product.findMany({
     where: {
       isPublished: true,
@@ -62,6 +67,7 @@ export async function getPublicProducts(filters: CatalogFilters = {}, take = 48)
 
 export async function getPublicProductsByIds(ids: string[]): Promise<StoreProduct[]> {
   if (ids.length === 0) return [];
+  await releaseDueReservations({ items: { some: { productId: { in: ids } } } });
   const products = await prisma.product.findMany({
     where: { id: { in: ids }, isPublished: true, deletedAt: null },
     include: { category: { select: { name: true } }, images: true, inventory: { where: { variantId: null }, take: 1 } },
@@ -70,6 +76,7 @@ export async function getPublicProductsByIds(ids: string[]): Promise<StoreProduc
 }
 
 export async function getFeaturedPublicProducts(): Promise<StoreProduct[]> {
+  await refreshCatalogStock();
   const products = await prisma.product.findMany({
     where: { isPublished: true, deletedAt: null, featured: true },
     include: { category: { select: { name: true } }, images: true, inventory: { where: { variantId: null }, take: 1 } },
@@ -80,6 +87,7 @@ export async function getFeaturedPublicProducts(): Promise<StoreProduct[]> {
 }
 
 export async function getPublicProductBySlug(slug: string) {
+  await refreshCatalogStock();
   const product = await prisma.product.findFirst({
     where: { slug, isPublished: true, deletedAt: null },
     include: { category: true, images: { orderBy: { displayOrder: "asc" } }, inventory: { where: { variantId: null }, take: 1 } },

@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 
 export type FormField = { name: string; label: string; type?: "text" | "number" | "email" | "textarea" | "select" | "checkbox" | "datetime-local"; required?: boolean; options?: { value: string; label: string }[]; defaultValue?: string | number | boolean; placeholder?: string };
 
-export function AdminJsonForm(props: { endpoint: string; method?: "POST" | "PATCH" | "DELETE"; fields: FormField[]; submitLabel: string; className?: string; children?: ReactNode }) {
+export function AdminJsonForm(props: { endpoint: string; method?: "POST" | "PATCH" | "DELETE"; fields: FormField[]; fixedValues?: Record<string, string>; submitLabel: string; className?: string; children?: ReactNode }) {
   const router = useRouter(); const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setMessage("");
-    const formElement = event.currentTarget; const form = new FormData(formElement); const body: Record<string, unknown> = {};
+    const formElement = event.currentTarget; const form = new FormData(formElement); const body: Record<string, unknown> = { ...props.fixedValues };
     for (const field of props.fields) {
       if (field.type === "checkbox") { body[field.name] = form.get(field.name) === "on"; continue; }
       const value = String(form.get(field.name) ?? "").trim();
@@ -22,7 +22,7 @@ export function AdminJsonForm(props: { endpoint: string; method?: "POST" | "PATC
       const response = await fetch(props.endpoint, { method: props.method ?? "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const result = await response.json();
       if (!response.ok) throw new Error(result?.error?.message ?? "Request failed");
-      setMessage("Saved successfully."); formElement.reset(); router.refresh();
+      setMessage(result.message || "Saved successfully."); formElement.reset(); router.refresh();
     } catch (error) { setMessage(error instanceof Error ? error.message : "Request failed"); }
     finally { setBusy(false); }
   }

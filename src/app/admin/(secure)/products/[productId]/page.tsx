@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { requireAdminPageActor } from "@/modules/admin/auth";
 import { listAdminCategories } from "@/modules/admin/service";
 import { AdminActionButton, AdminJsonForm } from "@/components/admin/AdminJsonForm";
 import { ProductImageManager } from "@/components/admin/ProductImageManager";
@@ -8,6 +9,7 @@ import { ProductImageManager } from "@/components/admin/ProductImageManager";
 type Props = { params: Promise<{ productId: string }> };
 export default async function AdminProductDetailPage({ params }: Props) {
   const { productId } = await params;
+  await requireAdminPageActor();
   const [product, categories] = await Promise.all([prisma.product.findUnique({ where: { id: productId }, include: { category: true, images: { orderBy: [{ isPrimary: "desc" }, { displayOrder: "asc" }] }, inventory: true, variants: { include: { inventory: true } } } }), listAdminCategories()]);
   if (!product) notFound();
   const base = product.inventory.find((row) => row.variantId === null);

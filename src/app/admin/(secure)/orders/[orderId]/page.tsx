@@ -1,14 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAdminOrder } from "@/modules/admin/service";
+import { requireAdminPageActor } from "@/modules/admin/auth";
 import { OrderFulfilment } from "@/components/admin/OrderFulfilment";
 
 type Props = { params: Promise<{ orderId: string }> };
 export default async function AdminOrderDetailPage({ params }: Props) {
+  await requireAdminPageActor();
   const { orderId } = await params; const order = await getAdminOrder(orderId); if (!order) notFound();
   const shipment = order.shipments[0];
   const address = order.addressSnapshot as { recipientName?: string; phone?: string; county?: string; town?: string; area?: string | null; street?: string | null; building?: string | null };
   return <div><Link href="/admin/orders" className="text-xs text-muted underline underline-offset-4">← Orders</Link><p className="mt-6 text-[10px] uppercase tracking-[0.2em] text-sage">Order record</p><h1 className="mt-2 font-serif text-4xl">{order.orderNumber}</h1><p className="mt-2 text-xs text-muted">Placed {order.createdAt.toLocaleString("en-KE")} · {order.status.replaceAll("_", " ")} · payment {order.paymentStatus}</p>
+    {order.quotation && <Link className="gallery-link mt-3 block text-sm" href={`/admin/custom-requests?tracking=${order.quotation.customRequest.trackingNumber}`}>Custom request: {order.quotation.customRequest.trackingNumber}</Link>}
+    {order.notifications.length > 0 && <a className="gallery-link mt-3 inline-block text-sm" href={`/api/account/orders/${order.id}/receipt`}>Download archived payment receipt</a>}
     <div className="mt-8 grid gap-8 xl:grid-cols-[1fr_340px]"><div className="space-y-7"><section className="border border-border bg-surface p-5"><h2 className="font-serif text-2xl">Artwork</h2><div className="mt-4 divide-y divide-border">{order.items.map((item) => <div key={item.id} className="flex justify-between gap-3 py-3 text-sm"><div><p>{item.quantity} × {item.productNameSnapshot}</p><p className="mt-1 text-xs text-muted">SKU {item.skuSnapshot}</p></div><p>KSh {item.totalAmount.toFixed(2)}</p></div>)}</div><div className="mt-4 border-t border-border pt-4 text-right text-sm">Subtotal KSh {order.subtotal.toFixed(2)}<p className="mt-1">Delivery KSh {order.shippingAmount.toFixed(2)}</p><p className="mt-2 font-medium">Total KSh {order.totalAmount.toFixed(2)}</p></div></section>
         <OrderFulfilment orderId={order.id} status={order.status} paymentStatus={order.paymentStatus} shipmentId={shipment?.id}/>
         <section><h2 className="font-serif text-2xl">Status history</h2><div className="mt-3 divide-y divide-border border-y border-border bg-surface">{order.statusHistory.map((item) => <div key={item.id} className="p-3 text-xs"><p>{item.oldStatus?.replaceAll("_", " ") ?? "Created"} → {item.newStatus.replaceAll("_", " ")}</p><p className="mt-1 text-muted">{item.createdAt.toLocaleString("en-KE")} · {item.note ?? ""}</p></div>)}</div></section>

@@ -4,7 +4,7 @@ import { shippingCreateSchema } from "@/modules/shipping/admin-schemas";
 import { createAdminShippingOption, listAdminShippingOptions } from "@/modules/shipping/admin-service";
 
 export async function GET() {
-  try { await requireAdminActor(); return Response.json({ data: await listAdminShippingOptions() }, { headers: { "Cache-Control": "private, no-store" } }); }
+  try { return Response.json({ data: await listAdminShippingOptions() }, { headers: { "Cache-Control": "private, no-store" } }); }
   catch (error) { return adminJsonError(error); }
 }
 

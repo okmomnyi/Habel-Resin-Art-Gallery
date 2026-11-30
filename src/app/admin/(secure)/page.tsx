@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { dashboardOverview } from "@/modules/admin/service";
+import { requireAdminPageActor } from "@/modules/admin/auth";
 
 function money(value: string) { return new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(Number(value)); }
 export default async function AdminOverviewPage() {
+  await requireAdminPageActor();
   const data = await dashboardOverview();
   const cards = [["Sales today", money(data.revenue.today)], ["Sales this month", money(data.revenue.month)], ["All recorded sales", money(data.revenue.allTime)], ["Orders awaiting action", String(data.counts.pendingOrders + data.counts.awaitingDispatch)], ["Custom requests", String(data.counts.customRequests)], ["Low stock", String(data.lowStock.length)]];
   return <div>

@@ -6,7 +6,7 @@ import { getAdminOrder, updateAdminOrderStatus } from "@/modules/admin/service";
 
 type Context = { params: Promise<{ orderId: string }> };
 export async function GET(_request: Request, context: Context) {
-  try { await requireAdminActor(); const { orderId } = await context.params; const data = await getAdminOrder(orderId); if (!data) return Response.json({ error: { code: "NOT_FOUND", message: "Order not found" } }, { status: 404 }); return Response.json({ data }, { headers: { "Cache-Control": "private, no-store" } }); }
+  try { const { orderId } = await context.params; const data = await getAdminOrder(orderId); if (!data) return Response.json({ error: { code: "NOT_FOUND", message: "Order not found" } }, { status: 404 }); return Response.json({ data }, { headers: { "Cache-Control": "private, no-store" } }); }
   catch (error) { return adminJsonError(error); }
 }
 export async function PATCH(request: Request, context: Context) {

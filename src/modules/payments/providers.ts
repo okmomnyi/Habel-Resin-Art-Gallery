@@ -81,8 +81,9 @@ function readStkCallback(rawBody: Uint8Array) {
   const callback = parseJson(body.stkCallback);
   const checkoutRequestId = string(callback.CheckoutRequestID);
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(checkoutRequestId)) throw new Error("MPESA_CHECKOUT_REFERENCE_INVALID");
-  const resultCode = Number(callback.ResultCode);
-  if (!Number.isSafeInteger(resultCode)) throw new Error("MPESA_CALLBACK_RESULT_INVALID");
+  const codeText = string(callback.ResultCode);
+  const resultCode = Number(codeText);
+  if (!/^-?\d+$/.test(codeText) || !Number.isSafeInteger(resultCode)) throw new Error("MPESA_CALLBACK_RESULT_INVALID");
   return { checkoutRequestId, resultCode };
 }
 
@@ -129,7 +130,7 @@ export class DarajaProvider implements PaymentProvider {
     });
     const resultCodeText = string(query.ResultCode);
     const resultCode = Number(resultCodeText);
-    if (string(query.CheckoutRequestID) !== callback.checkoutRequestId || string(query.ResponseCode) !== "0" || !Number.isSafeInteger(resultCode)) {
+    if (string(query.CheckoutRequestID) !== callback.checkoutRequestId || string(query.ResponseCode) !== "0" || !/^-?\d+$/.test(resultCodeText) || !Number.isSafeInteger(resultCode)) {
       throw new Error("MPESA_QUERY_NOT_FINAL");
     }
     if (resultCode !== callback.resultCode) throw new Error("MPESA_CALLBACK_QUERY_MISMATCH");

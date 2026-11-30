@@ -31,6 +31,10 @@ function client() {
   });
 }
 
+export function customerObjectStore() {
+  return { s3: client(), bucket: config().bucket };
+}
+
 export function imagePublicUrl(storageKey: string) {
   const { publicBaseUrl } = config();
   return `${publicBaseUrl}/${storageKey.split("/").map(encodeURIComponent).join("/")}`;

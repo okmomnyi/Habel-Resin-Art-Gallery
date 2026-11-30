@@ -1,0 +1,47 @@
+// Loaded only by the disposable integration server; no real recipient or bucket is contacted.
+import fs from "node:fs/promises";
+import { join } from "node:path";
+import { S3Client, S3ServiceException } from "@aws-sdk/client-s3";
+const dir = process.env.TEST_COMMERCE_DIR;
+if (!dir) throw new Error("Missing isolated commerce fixture directory");
+S3Client.prototype.send = async function (command) {
+  const { Key: key, Bucket: bucket, Body: body } = command.input;
+  if (bucket !== "fixture" || !/^customer\/v1\/[\da-f-]{36}\.bin$/.test(key)) throw new Error("Unexpected bucket or key");
+  const path = join(dir, key.split("/").pop());
+  const missing = () => new S3ServiceException({ name: "NoSuchKey", $fault: "client", $metadata: { httpStatusCode: 404 } });
+  if (command.constructor.name === "GetObjectCommand") {
+    let bytes;
+    try { bytes = await fs.readFile(path); } catch (e) { if (e.code === "ENOENT") throw missing(); throw e; }
+    return { Body: { transformToByteArray: async () => bytes } };
+  }
+  if (command.constructor.name === "PutObjectCommand") {
+    try { await fs.writeFile(path, body, { flag: "wx" }); }
+    catch (e) { if (e.code === "EEXIST") throw new S3ServiceException({ name: "PreconditionFailed", $fault: "client", $metadata: { httpStatusCode: 412 } }); throw e; }
+    return {};
+  }
+  if (command.constructor.name === "DeleteObjectCommand") { await fs.rm(path, { force: true }); return {}; }
+  throw new Error("Unexpected storage operation");
+};
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = new URL(input.url ?? input);
+  if (url.hostname === "api.brevo.com") {
+    const body = init?.body ? await new Response(init.body).json() : await input.clone().json();
+    if (!body.to.every(to => to.email.endsWith("@example.invalid"))) throw new Error("Non-fixture recipient refused");
+    try { await fs.access(join(dir, "mail-offline")); return new Response(null, { status: 503 }); }
+    catch (e) { if (e.code !== "ENOENT") throw e; }
+    await fs.appendFile(join(dir, "mail.jsonl"), JSON.stringify(body) + "\n");
+    return Response.json({ messageId: "fixture-message" }, { status: 201 });
+  }
+  if (!url.hostname.endsWith("safaricom.co.ke")) return originalFetch(input, init);
+  if (url.hostname !== "sandbox.safaricom.co.ke") throw new Error("Live payments are not permitted in this test");
+  if (url.pathname === "/oauth/v1/generate") return Response.json({ access_token: "fixture" });
+  const body = init?.body ? await new Response(init.body).json() : await input.clone().json();
+  if (url.pathname === "/mpesa/stkpush/v1/processrequest") {
+    return Response.json({ ResponseCode: "0", MerchantRequestID: "test-merchant", CheckoutRequestID: `test-${body.AccountReference}` });
+  }
+  if (url.pathname === "/mpesa/stkpushquery/v1/query") {
+    return Response.json({ ResponseCode: "0", ResultCode: "0", CheckoutRequestID: body.CheckoutRequestID });
+  }
+  throw new Error("Unexpected payment provider request");
+};

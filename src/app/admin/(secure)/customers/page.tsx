@@ -1,8 +1,10 @@
 import { listAdminCustomers } from "@/modules/admin/customer-service";
+import { requireAdminPageActor } from "@/modules/admin/auth";
 
 export const metadata = { title: "Customers · Studio administration" };
 
 export default async function AdminCustomersPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  await requireAdminPageActor();
   const { q = "" } = await searchParams;
   const customers = await listAdminCustomers(q);
   return <div>

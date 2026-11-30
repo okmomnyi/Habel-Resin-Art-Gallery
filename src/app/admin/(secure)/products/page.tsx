@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { requireAdminPageActor } from "@/modules/admin/auth";
 import { listAdminCategories, listAdminProducts } from "@/modules/admin/service";
 import { AdminJsonForm } from "@/components/admin/AdminJsonForm";
 import { AdminActionButton } from "@/components/admin/AdminJsonForm";
 
 export default async function AdminProductsPage() {
+  await requireAdminPageActor();
   const [products, categories] = await Promise.all([listAdminProducts(), listAdminCategories()]);
   return <div><p className="text-[10px] uppercase tracking-[0.2em] text-sage">Catalogue</p><h1 className="mt-2 font-serif text-4xl">Products</h1>
     <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,.8fr)]">

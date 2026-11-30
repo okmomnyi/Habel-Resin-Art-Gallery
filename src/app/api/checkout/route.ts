@@ -10,11 +10,13 @@ import { applyPercentDiscount, calculateVat, formatKes, parseKes } from "@/modul
 import { allocateAmount, calculateCheckoutTotals, decimalPercentageToBasisPoints } from "@/modules/checkout/pricing";
 import { getConfiguredShippingOptions } from "@/modules/shipping/options";
 import { allowsTestPickup, testPickupCode } from "@/modules/shipping/test-pickup";
-import { getPendingOrderExpiry } from "@/modules/orders/reservation";
+import { getPendingOrderExpiry, MAX_CHECKOUT_QUANTITY, reservationDeadline } from "@/modules/orders/reservation";
+import { releaseDueReservations } from "@/modules/orders/expiration";
+import { checkoutTransaction, isCheckoutConflict } from "@/modules/checkout/transaction";
 
 const checkoutSchema = z.object({
   idempotencyKey: z.string().uuid(),
-  lines: z.array(z.object({ productId: z.string().uuid(), quantity: z.number().int().min(1).max(20) })).min(1).max(40),
+  lines: z.array(z.object({ productId: z.string().uuid(), quantity: z.number().int().min(1).max(MAX_CHECKOUT_QUANTITY) })).min(1).max(40),
   addressId: z.string().uuid(),
   shippingOptionCode: z.string().min(1).max(40),
   couponCode: z.string().trim().max(40).optional(),
@@ -26,7 +28,8 @@ class CheckoutError extends Error {
 
 function jsonCheckoutError(error: unknown): Response {
   if (error instanceof CheckoutError) return Response.json({ error: { code: error.code, message: error.message } }, { status: error.status });
-  if (error instanceof Error && error.message === "CHECKOUT_RESERVATION_WINDOW_INVALID") return Response.json({ error: { code: error.message, message: "Checkout reservation window configuration is invalid." } }, { status: 503 });
+  if (error instanceof Error && error.message.startsWith("INSUFFICIENT_STOCK:")) return Response.json({ error: { code: "INSUFFICIENT_STOCK", message: "Another customer reserved this stock. Review the available quantities in your cart." } }, { status: 409 });
+  if (isCheckoutConflict(error)) return Response.json({ error: { code: "CHECKOUT_CONFLICT", message: "Stock or order details changed during checkout. Please try again." } }, { status: 409 });
   return jsonError(error);
 }
 
@@ -50,17 +53,20 @@ export async function POST(request: Request) {
     });
     const payloadHash = createHash("sha256").update(canonicalPayload).digest("hex");
 
-    const created = await prisma.$transaction(async (tx) => {
+    await releaseDueReservations({ items: { some: { productId: { in: input.lines.map(line => line.productId) } } } });
+    const created = await checkoutTransaction(async (tx) => {
       const previous = await tx.order.findUnique({ where: { checkoutIdempotencyKey: input.idempotencyKey } });
       if (previous) {
         if (previous.userId !== actor.userId || previous.checkoutPayloadHash !== payloadHash) throw new CheckoutError("IDEMPOTENCY_KEY_REUSED", "This checkout request key was already used for a different request.", 409);
-        return { id: previous.id, orderNumber: previous.orderNumber, currency: previous.currency, subtotal: previous.subtotal.toFixed(2), discount: previous.discountAmount.toFixed(2), shipping: previous.shippingAmount.toFixed(2), tax: previous.taxAmount.toFixed(2), total: previous.totalAmount.toFixed(2) };
+        const deadline = reservationDeadline(previous);
+        if (previous.status !== "PENDING_PAYMENT" || deadline <= new Date()) throw new CheckoutError("CHECKOUT_CLOSED", "This checkout has ended. Review your cart and start a new checkout.", 409);
+        return { id: previous.id, orderNumber: previous.orderNumber, expiresAt: deadline.toISOString(), currency: previous.currency, subtotal: previous.subtotal.toFixed(2), discount: previous.discountAmount.toFixed(2), shipping: previous.shippingAmount.toFixed(2), tax: previous.taxAmount.toFixed(2), total: previous.totalAmount.toFixed(2) };
       }
       const address = await tx.address.findFirst({ where: { id: input.addressId, userId: actor.userId } });
       if (!address) throw new CheckoutError("ADDRESS_NOT_FOUND", "Select one of your saved delivery addresses.", 400);
       const grouped = new Map<string, number>();
       for (const line of input.lines) grouped.set(line.productId, (grouped.get(line.productId) ?? 0) + line.quantity);
-      if ([...grouped.values()].some((quantity) => quantity > 20)) throw new CheckoutError("QUANTITY_LIMIT", "A product quantity cannot exceed 20.", 400);
+      if ([...grouped.values()].some((quantity) => quantity > MAX_CHECKOUT_QUANTITY)) throw new CheckoutError("QUANTITY_LIMIT", `A product quantity cannot exceed ${MAX_CHECKOUT_QUANTITY}.`, 400);
       const products = await tx.product.findMany({
         where: { id: { in: [...grouped.keys()] }, isPublished: true, deletedAt: null },
         include: { inventory: { where: { variantId: null }, take: 1 } },
@@ -70,8 +76,10 @@ export async function POST(request: Request) {
       const byId = new Map(products.map((product) => [product.id, product]));
       const lines = [...grouped].map(([productId, quantity]) => {
         const product = byId.get(productId)!;
-        if (product.productType === ProductType.READY_MADE && product.stockTrackingEnabled && !product.inventory[0]) {
-          throw new CheckoutError("INVENTORY_UNAVAILABLE", `Stock information is unavailable for ${product.name}.`, 409);
+        if (product.productType === ProductType.READY_MADE && product.stockTrackingEnabled) {
+          const stock = product.inventory[0];
+          const available = stock ? stock.quantityOnHand - stock.quantityReserved : 0;
+          if (quantity > available) throw new CheckoutError("INSUFFICIENT_STOCK", `Only ${available} available for ${product.name}. Update your cart before checking out.`, 409);
         }
         return { product, quantity, baseAmount: parseKes(product.price.toFixed(2)) * BigInt(quantity) };
       });
@@ -134,9 +142,11 @@ export async function POST(request: Request) {
         lines.map((line, index) => line.baseAmount - discountShares[index]),
       );
       const orderNumber = `ORD-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${randomBytes(4).toString("hex").toUpperCase()}`;
+      const createdAt = new Date();
+      const expiresAt = getPendingOrderExpiry(createdAt);
       const order = await tx.order.create({ data: {
         orderNumber,
-        expiresAt: getPendingOrderExpiry(),
+        createdAt, expiresAt,
         checkoutIdempotencyKey: input.idempotencyKey,
         checkoutPayloadHash: payloadHash,
         userId: actor.userId,
@@ -181,10 +191,10 @@ export async function POST(request: Request) {
       await tx.shipment.create({ data: { orderId: order.id, courierName: `${shipping.provider} · ${shipping.name}`, shippingCost: shippingAmount.toString(), status: "PENDING" } });
       if (coupon) await tx.couponRedemption.create({ data: { couponId: coupon.id, userId: actor.userId, orderId: order.id, discountAmount: formatKes(discount) } });
       await tx.auditLog.create({ data: { actorId: actor.userId, action: "CHECKOUT_ORDER_CREATED", entityType: "Order", entityId: order.id, afterData: { orderNumber, totalAmount: formatKes(totals.total), shippingCode: shipping.code } } });
-      return { id: order.id, orderNumber: order.orderNumber, currency: "KES", subtotal: formatKes(subtotal), discount: formatKes(discount), shipping: formatKes(shippingAmount), tax: formatKes(totals.taxAmount), total: formatKes(totals.total) };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      return { id: order.id, orderNumber: order.orderNumber, expiresAt: expiresAt.toISOString(), currency: "KES", subtotal: formatKes(subtotal), discount: formatKes(discount), shipping: formatKes(shippingAmount), tax: formatKes(totals.taxAmount), total: formatKes(totals.total) };
+    });
 
-    return Response.json({ data: created }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
+    return Response.json({ data: { ...created, serverTime: new Date().toISOString() } }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return jsonCheckoutError(error);
   }

@@ -14,6 +14,7 @@ import type { Actor } from "@/lib/security/authorization";
 import { getPublicCategories, getPublicProducts } from "@/modules/catalog/storefront";
 import { catalogHref, readCatalogFilters, type CatalogFilters, type CatalogSearchParams } from "@/modules/catalog/filters";
 import { getAccount, getCurrentActor, listAddresses } from "@/modules/identity/service";
+import { releaseDueReservations } from "@/modules/orders/expiration";
 
 export const metadata = { title: "My account" };
 
@@ -24,13 +25,15 @@ const sections = [
   { id: "profile", label: "Profile", href: "/account?section=profile", icon: "account" },
 ] as const satisfies readonly { id: string; label: string; href: string; icon: GalleryIconName }[];
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<CatalogSearchParams & { section?: string | string[] }> }) {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<CatalogSearchParams & { section?: string | string[]; tracking?: string }> }) {
   const params = await searchParams;
   const selected = sections.find(item => item.id === params.section) ?? sections[0];
   const filters = readCatalogFilters(params);
+  const tracking = typeof params.tracking === "string" ? params.tracking.trim().toUpperCase().slice(0, 40) : "";
   const actor = await getCurrentActor();
-  if (!actor) redirect(`/auth/login?next=${encodeURIComponent(selected.id === "overview" ? catalogHref("/account", filters) : selected.href)}`);
+  if (!actor) redirect(`/auth/login?next=${encodeURIComponent(selected.id === "overview" ? catalogHref("/account", filters) : selected.href + (selected.id === "commissions" && tracking ? `&tracking=${encodeURIComponent(tracking)}` : ""))}`);
   if (actor.role !== "CUSTOMER") redirect("/admin");
+  if (selected.id === "overview" || selected.id === "orders") await releaseDueReservations({ userId: actor.userId });
 
   return <div className="mx-auto min-h-[65vh] max-w-7xl px-5 pt-4 pb-16 sm:px-8 lg:px-12">
     <header className="mb-6 flex items-end justify-between gap-4 border-b border-border pb-5">
@@ -47,7 +50,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       <div className="min-w-0">
         {selected.id === "overview" && <Overview userId={actor.userId} filters={filters}/>}
         {selected.id === "orders" && <Orders userId={actor.userId}/>}
-        {selected.id === "commissions" && <Commissions userId={actor.userId}/>}
+        {selected.id === "commissions" && <Commissions userId={actor.userId} tracking={tracking}/>}
         {selected.id === "profile" && <Profile actor={actor}/>}
       </div>
     </div>
@@ -94,7 +97,7 @@ async function Profile({ actor }: { actor: Actor }) {
 async function Orders({ userId }: { userId: string }) {
   const [orders, returns] = await Promise.all([
     prisma.order.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 20, include: { items: { select: { productNameSnapshot: true, quantity: true } }, shipments: { select: { courierName: true, trackingNumber: true, trackingUrl: true, status: true } } } }),
-    prisma.returnRequest.findMany({ where: { userId }, orderBy: { submittedAt: "desc" }, include: { order: { select: { orderNumber: true } } } }),
+    prisma.returnRequest.findMany({ where: { userId }, orderBy: { submittedAt: "desc" }, include: { attachments: { select: { id: true } }, order: { select: { orderNumber: true } } } }),
   ]);
   return <>
     <OrderHistory orders={orders.map(order => ({ ...order, totalAmount: order.totalAmount.toFixed(2), createdAt: order.createdAt.toISOString() }))}/>
@@ -102,16 +105,21 @@ async function Orders({ userId }: { userId: string }) {
   </>;
 }
 
-async function Commissions({ userId }: { userId: string }) {
-  const requests = await prisma.customRequest.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, include: { quotations: { orderBy: { createdAt: "desc" }, include: { order: { select: { id: true, orderNumber: true } } } } } });
+async function Commissions({ userId, tracking }: { userId: string; tracking: string }) {
+  const requests = await prisma.customRequest.findMany({ where: { userId, ...(tracking ? { trackingNumber: tracking } : {}) }, orderBy: { createdAt: "desc" }, include: { attachments: { select: { id: true } }, quotations: { orderBy: { createdAt: "desc" }, include: { order: { select: { id: true, orderNumber: true } } } } } });
   return <>
-    <CustomRequestHistory requests={requests.map(request => ({
+    <form method="get" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="commissions"/>
+      <label className="text-sm">Tracking number<input name="tracking" defaultValue={tracking} maxLength={40} placeholder="ART-…" className="mt-1 block h-11 border border-border bg-surface px-3"/></label><button className="gallery-button">Find request</button>
+      {tracking && <Link href="/account?section=commissions" className="gallery-link text-sm">Show all</Link>}
+    </form>
+    {tracking && !requests.length ? <p>No matching custom request in your account.</p> : <CustomRequestHistory requests={requests.map(request => ({
       id: request.id, artworkType: request.artworkType, description: request.description, status: request.status, createdAt: request.createdAt.toISOString(),
+      trackingNumber: request.trackingNumber, rejectionReason: request.rejectionReason, attachments: request.attachments,
       quotations: request.quotations.map(quote => ({
         id: quote.id, amount: quote.amount.toFixed(2), deliveryAmount: quote.deliveryAmount.toFixed(2), currency: quote.currency, description: quote.description, preparationDays: quote.preparationDays,
         deliveryTerms: quote.deliveryTerms, specialConditions: quote.specialConditions, expiresAt: quote.expiresAt.toISOString(), status: quote.status, orderId: quote.order?.id ?? null, orderNumber: quote.order?.orderNumber ?? null,
       })),
-    }))}/>
+    }))}/>}
     <Link href="/custom-artwork" className="gallery-link mt-5 inline-block text-sm">Request custom artwork</Link>
   </>;
 }

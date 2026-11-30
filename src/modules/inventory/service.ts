@@ -2,6 +2,10 @@ import { InventoryMovementType, InventoryReferenceType, Prisma, PrismaClient, Pr
 import { inventorySelector } from "./domain";
 
 export interface StockLine { productId: string; variantId?: string | null; quantity: number; productType: ProductType; stockTrackingEnabled: boolean }
+// Reserve, release and settle overlapping carts in the same row-lock order.
+function lockOrder(lines: readonly StockLine[]) {
+  return [...lines].sort((a, b) => a.productId.localeCompare(b.productId) || (a.variantId ?? "").localeCompare(b.variantId ?? ""));
+}
 function validateLine(line: StockLine): void {
   if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) throw new RangeError("Quantity must be a positive integer");
   if (!line.productId) throw new TypeError("Product id is required");
@@ -19,7 +23,7 @@ export async function reserveStockInTransaction(
   tx: Prisma.TransactionClient,
   input: { lines: readonly StockLine[]; orderId: string; actorId?: string },
 ): Promise<void> {
-  for (const line of input.lines) {
+  for (const line of lockOrder(input.lines)) {
     validateLine(line);
     if (line.productType !== ProductType.READY_MADE || !line.stockTrackingEnabled) continue;
     const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -45,7 +49,7 @@ export async function reserveStockInTransaction(
 
 /** Releases an outstanding order reservation; the caller must also guard the order/payment state transition. */
 export async function releaseStockInTransaction(tx: Prisma.TransactionClient, input: { lines: readonly StockLine[]; orderId: string; actorId?: string }): Promise<void> {
-  for (const line of input.lines) {
+  for (const line of lockOrder(input.lines)) {
     validateLine(line);
     if (line.productType !== ProductType.READY_MADE || !line.stockTrackingEnabled) continue;
     const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -71,7 +75,7 @@ export async function releaseStockInTransaction(tx: Prisma.TransactionClient, in
 
 /** Converts reservations into a sale after a verified successful payment. */
 export async function consumeReservationInTransaction(tx: Prisma.TransactionClient, input: { lines: readonly StockLine[]; orderId: string }): Promise<void> {
-  for (const line of input.lines) {
+  for (const line of lockOrder(input.lines)) {
     validateLine(line);
     if (line.productType !== ProductType.READY_MADE || !line.stockTrackingEnabled) continue;
     const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`

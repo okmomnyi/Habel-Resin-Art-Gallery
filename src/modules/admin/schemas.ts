@@ -61,10 +61,11 @@ export const customRequestCreateSchema = z.object({
   artworkType: z.string().trim().min(2).max(100), description: z.string().trim().min(15).max(5000),
   preferredDimensions: z.string().trim().max(200).optional(), preferredColours: z.string().trim().max(300).optional(),
   budgetMin: money.optional(), budgetMax: money.optional(), deliveryLocation: z.string().trim().min(2).max(300), additionalNotes: z.string().trim().max(2000).optional(),
-  // Attachments are not accepted until a private storage signer is configured.
+  // Only server-processed multipart files may be attached; do not accept caller-supplied storage keys.
   attachments: z.never().optional(),
 });
 export const quoteCreateSchema = z.object({ description: z.string().trim().min(5).max(3000), amount: money.refine((value) => Number(value) > 0, "Artwork amount must be greater than zero"), deliveryAmount: money, preparationDays: z.number().int().min(1).max(365), deliveryTerms: z.string().trim().min(5).max(1000), specialConditions: z.string().trim().max(2000).optional(), expiresAt: z.string().datetime() });
-export const customRequestStatusSchema = z.object({ status: z.enum(["UNDER_REVIEW", "NEEDS_INFORMATION", "CANCELLED"]), note: z.string().trim().max(500).optional() });
+export const customRequestStatusSchema = z.object({ status: z.enum(["UNDER_REVIEW", "NEEDS_INFORMATION", "CANCELLED", "DECLINED"]), note: z.string().trim().max(500).optional() })
+  .refine(input => input.status !== "DECLINED" || (input.note?.length ?? 0) >= 5, { message: "Give the customer a reason (5–500 characters).", path: ["note"] });
 export const returnRequestCreateSchema = z.object({ orderId: z.string().uuid(), reason: z.enum(["DAMAGED_DELIVERY", "WRONG_ITEM", "MISSING_ITEM", "DESCRIPTION_MISMATCH", "OTHER"]), description: z.string().trim().min(10).max(3000), photos: z.never().optional() });
 export const returnResolutionSchema = z.object({ status: z.enum(["UNDER_REVIEW", "NEEDS_INFORMATION", "APPROVED", "REJECTED", "REPLACEMENT_ARRANGED", "REFUND_RECORDED", "RESOLVED"]), decision: z.string().trim().max(1000).optional(), resolution: z.string().trim().max(1000).optional(), refundAmount: money.optional(), refundSentConfirmed: z.boolean().optional() }).refine((value) => value.status !== "REFUND_RECORDED" || Boolean(value.refundAmount && value.resolution?.trim() && value.refundSentConfirmed), { message: "Confirm the refund was sent and enter its amount and manual reference", path: ["refundSentConfirmed"] });

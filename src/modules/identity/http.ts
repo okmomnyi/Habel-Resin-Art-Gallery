@@ -3,8 +3,13 @@ import { IdentityError } from "./service";
 import { RateLimitExceededError } from "@/lib/security/rate-limit";
 import { RateLimitStoreUnavailableError } from "./rate-limit";
 import { AuthorizationError } from "@/lib/security/authorization";
+import { IntegrationNotConfiguredError } from "@/modules/payments/contracts";
 
 export function jsonError(error: unknown): Response {
+  if (error instanceof IntegrationNotConfiguredError) {
+    console.error("Required integration unavailable:", error.message);
+    return Response.json({ error: { code: error.code, message: "This service is not configured. Please contact the studio." } }, { status: 503 });
+  }
   if (error instanceof ZodError) {
     return Response.json({ error: { code: "VALIDATION_ERROR", message: "Please check the submitted details", details: error.flatten().fieldErrors } }, { status: 400 });
   }

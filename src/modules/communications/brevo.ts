@@ -4,6 +4,8 @@ type Message = {
   to: string;
   replyTo?: string;
   subject: string;
+  attachment?: { name: string; content: string }[];
+  headers?: Record<string, string>;
 } & ({ htmlContent: string } | { textContent: string });
 
 export function postBrevoEmail(sender: { apiKey: string; email: string; name: string }, message: Message) {

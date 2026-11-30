@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { AdminFactorType, NotificationType, Prisma, UserRole } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { AuthorizationError, requireCustomer, type Actor } from "@/lib/security/authorization";
@@ -86,7 +87,7 @@ export async function getCurrentAdminSession() {
   return session;
 }
 
-export async function getCurrentActor(): Promise<Actor | null> {
+export const getCurrentActor = cache(async (): Promise<Actor | null> => {
   const session = await getCurrentSessionRecord();
   if (!session) return null;
   const now = Date.now();
@@ -103,7 +104,7 @@ export async function getCurrentActor(): Promise<Actor | null> {
     role: session.user.role,
     secondFactorVerified: hasVerifiedTotp,
   };
-}
+});
 
 export async function requireSignedInActor(): Promise<Actor> {
   return requireCustomer(await getCurrentActor());

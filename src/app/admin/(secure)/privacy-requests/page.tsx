@@ -1,9 +1,11 @@
 import { PrivacyRequestReview } from "@/components/admin/PrivacyRequestReview";
 import { listAdminPrivacyRequests } from "@/modules/admin/customer-service";
+import { requireAdminPageActor } from "@/modules/admin/auth";
 
 export const metadata = { title: "Privacy requests · Studio administration" };
 
 export default async function AdminPrivacyRequestsPage() {
+  await requireAdminPageActor();
   const requests = await listAdminPrivacyRequests();
   return <div>
     <p className="text-[10px] uppercase tracking-[0.2em] text-sage">Customer care</p><h1 className="mt-2 font-serif text-4xl">Privacy requests</h1>

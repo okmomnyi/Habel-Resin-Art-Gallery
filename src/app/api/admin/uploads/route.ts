@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { readBoundedBody } from "@/lib/read-bounded-body";
 import { AdminError, adminJsonError, assertSameOrigin } from "@/modules/admin/http";
 import { requireAdminActor } from "@/modules/admin/auth";
 import { uploadProductImage } from "@/modules/storage/r2";
@@ -11,30 +12,7 @@ const imageType = z.enum(["image/avif", "image/jpeg", "image/png", "image/webp"]
 
 async function readImageBody(request: Request) {
   if (!request.body) throw new AdminError("IMAGE_UPLOAD_EMPTY", "Choose an image file first.", 400);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_IMAGE_BYTES) {
-        await reader.cancel();
-        throw new AdminError("IMAGE_UPLOAD_TOO_LARGE", "Choose an image up to 8 MB.", 413);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
+  return readBoundedBody(request.body, MAX_IMAGE_BYTES, () => new AdminError("IMAGE_UPLOAD_TOO_LARGE", "Choose an image up to 8 MB.", 413));
 }
 
 export async function POST(request: Request) {

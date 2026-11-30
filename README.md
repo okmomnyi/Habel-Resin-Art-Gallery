@@ -20,6 +20,7 @@ Cookie settings are available from the first-visit notice or **Privacy → Cooki
 - `npm run typecheck`
 - `npm run lint`
 - `npm run build`
+- `npm run test:checkout` runs competing buyers and payment/expiry races against a disposable local PostgreSQL cluster and mock Daraja. Requires `initdb` and `pg_ctl` on PATH; does not use the configured shop database.
 
 ## Integrations
 
@@ -27,9 +28,21 @@ Cookie settings are available from the first-visit notice or **Privacy → Cooki
 - Product images: Cloudflare R2. Set the S3-compatible credentials and a public custom-domain base URL. Admin image uploads pass through the authenticated app server, so browser-side R2 CORS is not required.
 - Email: Brevo.
 
+## Customer images, tracking and receipts
+
+Apply the request-tracking migration (`npm run db:deploy`) before serving the new code. Existing and new commissions get unique `ART-` references; returns get `RET-` references, separate from the shop order and courier numbers. Customers can find their commission by reference under **Account → Custom artwork**. Admins can look it up, open its reference photos, and reject an open request with a customer-facing reason. Rejection closes outstanding quotes and does not cancel a converted or paid order.
+
+Use the **same R2 bucket** as the public catalogue, but never upload plaintext customer files there. Set `R2_CUSTOMER_ENCRYPTION_KEY` to a **stable, separate 32-byte base64url secret** on all application and worker instances for that environment. Generate it once into a secret manager, back it up, and do not replace it without re-encrypting archived objects. Product images remain public; customer objects under `customer/v1/` contain only authenticated ciphertext and random identifiers. Exclude that prefix from public artwork lifecycle/deletion rules. Only the owning customer or an MFA-verified admin can retrieve decrypted bytes through the app.
+
+Both submission forms accept up to three JPEG, PNG, WebP or AVIF photos (4 MiB combined, 32 megapixels per image). They are decoded, oriented, resized to fit 1800px, stripped of original metadata, and re-encoded as JPEG before encryption. A bad upload fails the submission instead of silently dropping a photo.
+
+Only a provider-verified successful payment creates a payment receipt. The buyer receives a PDF and can download the archived copy from the order detail. A late charge receives a receipt explicitly stating that the order will not be fulfilled and is under refund review. This is a payment receipt, not a tax invoice. Configure `APP_URL`, the Brevo transactional sender, R2, and the authenticated per-minute expiry job: that job also retries queued receipt archival and transactional emails if a provider is unavailable. Notifications do not require newsletter consent.
+
 ## Admin team and authenticator setup
 
 The first administrator still uses `npm run admin:bootstrap`. On first sign-in choose **Begin setup**, scan the QR code in a TOTP authenticator (or use the manual key), enter one six-digit code, and save the recovery codes. The QR is rendered in the browser, never by an external QR service. Already-enrolled admins continue using their existing authenticator.
+
+Admin data reads verify the server session, admin role and fresh second factor before querying studio records, including when a page is opened directly. The admin layout redirect is for navigation, not the access-control boundary.
 
 To enable invitations, sign in as the studio owner with MFA and open **Admin → Team**. When no owner is configured, this page shows the signed-in admin’s own user ID. Set `ADMIN_OWNER_USER_ID` to the verified owner’s UUID in the server environment and restart/redeploy. Leaving it unset disables invitations; an invite never grants owner privileges. Set `APP_URL` to the public HTTPS origin in production and configure the Brevo transactional sender.
 
@@ -45,4 +58,10 @@ Keep secrets in `.env` or the deployment host's secret manager. Do not commit `.
 
 `npm run catalog:seed-checkout` previews six clearly marked listings in **Checkout tests** using the existing showcase images. Check the target database, then run `npm run catalog:seed-checkout -- --apply` to create them and a zero-cost **Test pickup — no fulfilment** option. Five pieces start with stock and one is sold out. This is opt-in, not part of a migration or deployment. Re-running it does not replenish stock, change prices, or re-enable archived listings or disabled pickup.
 
-In the account Overview or Shop, search by name or material, or open **Filters → In stock now**. With a verified customer account and a saved address, add a stocked test piece to the cart, select test pickup, and **Create order**. Stop before payment and choose **Cancel unpaid order** to release the reservation. Test pickup is for test-only carts. Before opening real sales, unpublish these test products and disable the test pickup in admin.
+In the account Overview or Shop, search by name or material, or open **Filters → In stock now**. With a verified customer account and a saved address, add a stocked test piece to the cart, select test pickup, and **Confirm order**. Stop before payment and choose **Cancel unpaid order** to release the reservation. Test pickup is for test-only carts. Before opening real sales, unpublish these test products and disable the test pickup in admin.
+
+## Checkout stock holds
+
+Adding to the cart or opening checkout does not reserve anything. **Confirm order** atomically reserves only the requested units of stock-tracked ready-made artwork for ten minutes. Other customers can buy any remaining units. A verified payment before expiry consumes the reservation; cancellation or timeout releases it. Retrying or opening an M-Pesa prompt does not extend the deadline. Made-to-order and explicitly untracked pieces do not reserve physical inventory.
+
+Configure an authenticated POST to `/api/cron/expire-orders` every minute using `Authorization: Bearer <CRON_SECRET>` (32+ characters) to clean up idle orders. The next stock read, checkout or payment check also enforces expiry without waiting for cron. A verified late charge is recorded for manual refund review and never takes another customer’s stock. No automatic refund is implied. Old longer holds are capped at ten minutes from creation; no schema migration or new duration setting is required.

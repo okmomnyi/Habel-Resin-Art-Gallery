@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { expirePendingOrders } from "@/modules/orders/expiration";
+import { retryCommerceMail } from "@/modules/communications/commerce-mail";
 
 export async function POST(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -11,8 +12,10 @@ export async function POST(request: Request) {
   if (!supplied || !timingSafeEqual(suppliedHash, expectedHash)) return Response.json({ error: { code: "UNAUTHORIZED", message: "Not authorized." } }, { status: 401 });
   try {
     const data = await expirePendingOrders();
-    return Response.json({ data }, { headers: { "Cache-Control": "no-store" } });
-  } catch {
-    return Response.json({ error: { code: "ORDER_EXPIRY_FAILED", message: "Could not expire pending orders." } }, { status: 503 });
+    const mail = await retryCommerceMail();
+    return Response.json({ data: { ...data, mail } }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("Scheduled maintenance failed", error instanceof Error ? error.message : "unknown error");
+    return Response.json({ error: { code: "MAINTENANCE_FAILED", message: "Could not complete order expiry or email retries." } }, { status: 503 });
   }
 }

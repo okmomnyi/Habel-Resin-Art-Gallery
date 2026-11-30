@@ -1,14 +1,11 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getCurrentActor } from "@/modules/identity/service";
-import { requireAdmin } from "@/lib/security/authorization";
+import { requireAdminPageActor } from "@/modules/admin/auth";
 import { isStudioOwner } from "@/modules/identity/admin-invitation-policy";
 
 const links = [["Overview", "/admin"], ["Products", "/admin/products"], ["Collections", "/admin/categories"], ["Promotions", "/admin/promotions"], ["Orders", "/admin/orders"], ["Delivery", "/admin/shipping"], ["Customers", "/admin/customers"], ["Privacy requests", "/admin/privacy-requests"], ["External sales", "/admin/external-sales"], ["Custom artwork", "/admin/custom-requests"], ["Returns", "/admin/returns"]] as const;
 
 export default async function AdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const actor = await getCurrentActor();
-  try { requireAdmin(actor); } catch { redirect(actor?.role === "ADMIN" ? "/admin/mfa" : "/auth/login?next=%2Fadmin"); }
+  const actor = await requireAdminPageActor();
   return <div className="min-h-screen bg-ivory text-charcoal md:grid md:grid-cols-[230px_1fr]">
     <aside className="border-b border-border bg-surface p-5 md:min-h-screen md:border-b-0 md:border-r md:p-7">
       <Link href="/admin" className="font-serif text-2xl">Habel <span className="font-body text-[10px] uppercase tracking-[0.16em] text-muted">Studio</span></Link>
