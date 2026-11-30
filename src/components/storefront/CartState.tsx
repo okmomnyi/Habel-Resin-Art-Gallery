@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { StoreProduct } from "./types";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { GalleryIcon } from "@/components/GalleryIcon";
+import { NavigationLink } from "@/components/NavigationLink";
 import { usePathname } from "next/navigation";
 import { cartQuantityLimit } from "@/modules/orders/reservation";
 
@@ -110,10 +111,10 @@ export function CartStockNotice() {
 export function CartLink({ current }: { current: boolean }) {
   const { lines, ready } = useCart();
   const count = lines.reduce((sum, item) => sum + item.quantity, 0);
-  return <Link href="/cart" className="nav-action relative" aria-label={`Shopping cart, ${ready ? count : 0} items`} aria-current={current ? "page" : undefined} title="Cart">
+  return <NavigationLink href="/cart" className="nav-action" aria-label={`Shopping cart, ${ready ? count : 0} items`} aria-current={current ? "page" : undefined} title="Cart">
     <GalleryIcon name="cart"/>
     {ready && count > 0 && <span aria-hidden="true" className="absolute top-0 right-0 rounded-full bg-nav-gold px-1 text-[11px] leading-4 font-bold text-masthead">{count > 99 ? "99+" : count}</span>}
-  </Link>;
+  </NavigationLink>;
 }
 
 export function CartContents() {

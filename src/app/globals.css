@@ -53,6 +53,9 @@
     @apply relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded px-2 text-xs leading-4 font-semibold whitespace-nowrap text-stone-300 hover:text-white;
   }
   .gallery-nav [aria-current] { color: var(--color-nav-gold); }
+  .nav-pending {
+    @apply pointer-events-none absolute inset-x-1 bottom-0.5 h-0.5 rounded-full bg-current motion-safe:animate-pulse;
+  }
   .nav-destination[aria-current]::after {
     content: "";
     @apply absolute -bottom-0.5 h-0.5 w-4 rounded-full bg-nav-gold;

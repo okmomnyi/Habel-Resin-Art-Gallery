@@ -120,6 +120,10 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   assert((await expect(get("/api/admin/custom-requests", admin), 200)).some(r => r.trackingNumber === commission.trackingNumber));
   assert((await expect(get("/api/admin/returns", admin), 200)).some(r => r.trackingNumber === returned.trackingNumber));
   assert((await (await get(`/admin/orders/${replacement.id}`, admin)).text()).includes(replacement.orderNumber));
+  if (process.argv.includes("--navigation")) {
+    const { checkNavigation } = await import("./navigation.mjs");
+    await checkNavigation({ base, customer: winner, admin });
+  }
   const aged = await client.query("update sessions set second_factor_verified_at=second_factor_verified_at-interval '13 hours' where user_id=$1 and second_factor_verified_at is not null", [admin.id]);
   assert.equal(aged.rowCount, 1);
   assert.equal((await get(invoicePath, admin)).status, 403);

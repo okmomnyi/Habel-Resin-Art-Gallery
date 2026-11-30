@@ -21,6 +21,7 @@ Cookie settings are available from the first-visit notice or **Privacy → Cooki
 - `npm run lint`
 - `npm run build`
 - `npm run test:checkout` runs competing buyers and payment/expiry races against a disposable local PostgreSQL cluster and mock Daraja. Requires `initdb` and `pg_ctl` on PATH; does not use the configured shop database.
+- `npm run test:navigation` also exercises customer and MFA-protected admin navigation with one tap on iPhone-sized WebKit and one click on desktop Chromium. Install the test browsers once with `npx playwright install webkit chromium`.
 
 ## Integrations
 
