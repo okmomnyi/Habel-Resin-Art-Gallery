@@ -5,6 +5,7 @@ import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CartStockNotice, useCart } from "./CartState";
+import { MpesaPaymentButton } from "./MpesaPaymentButton";
 import { cartQuantityLimit } from "@/modules/orders/reservation";
 import { allowsTestPickup, testPickupCode } from "@/modules/shipping/test-pickup";
 
@@ -23,7 +24,6 @@ export function CheckoutPanel({ addresses, shippingOptions: configuredOptions, e
   const [cancelled, setCancelled] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mpesaStarted, setMpesaStarted] = useState(false);
   const [deadline, setDeadline] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const orderId = order?.id;
@@ -93,23 +93,6 @@ export function CheckoutPanel({ addresses, shippingOptions: configuredOptions, e
     }
   }
 
-  async function payForOrder() {
-    if (!order) return;
-    setBusy(true); setError("");
-    try {
-      const response = await fetch("/api/payments/mpesa/initiate", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ orderId: order.id, idempotencyKey: crypto.randomUUID() }),
-      });
-      const result = await response.json() as { data?: { status: string }; error?: { message?: string } };
-      if (!response.ok || !result.data) throw new Error(result.error?.message || "We could not start payment.");
-      if (result.data.status !== "PROCESSING") throw new Error("A payment request is already being prepared. Check payment status before trying again.");
-      setMpesaStarted(true);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Payment could not be started. Please try again.");
-    } finally { setBusy(false); }
-  }
-
   if (!ready) return <LoadingSkeleton label="Loading checkout"/>;
   if (order) return <section className="max-w-2xl border border-border bg-surface p-7 sm:p-10">
     <p className="text-[10px] uppercase tracking-[0.2em] text-sage">Order created</p>
@@ -118,7 +101,7 @@ export function CheckoutPanel({ addresses, shippingOptions: configuredOptions, e
     {!cancelled && <Link prefetch={false} href={`/account/orders/payment-return?orderId=${encodeURIComponent(order.id)}`} className="gallery-link mt-3 inline-block text-sm">View order payment status</Link>}
     <dl className="mt-7 space-y-3 border-y border-border py-5 text-sm">{[["Subtotal", order.subtotal], ["Discount", `−${order.discount}`], ["Delivery", order.shipping], ["Tax", order.tax], ["Total", order.total]].map(([label, value]) => <div key={label} className="flex justify-between"><dt className="text-muted">{label}</dt><dd>{order.currency} {value}</dd></div>)}</dl>
     {!cancelled && remaining > 0 && <p className="mt-5 text-sm">Time left for payment confirmation: <strong role="timer" className="tabular-nums">{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</strong></p>}
-    {!cancelled && remaining > 0 && <div className="mt-7 border-t border-border pt-6"><p className="text-[10px] uppercase tracking-[0.16em] text-sage">Payment</p>{mpesaStarted ? <p className="mt-3 text-xs leading-5 text-muted">An M-Pesa prompt was sent to the phone number saved with your delivery address. Approve it before the deadline. The order is not confirmed until Safaricom confirms payment.</p> : <><p className="mt-3 text-xs leading-5 text-muted">A payment prompt will be sent to the phone number saved with your delivery address.</p><button type="button" disabled={busy} onClick={() => void payForOrder()} className="mt-5 min-h-12 bg-charcoal px-6 text-[10px] uppercase tracking-[0.14em] text-on-action disabled:opacity-50">{busy ? "Sending M-Pesa prompt…" : "Pay with M-Pesa"}</button></>}<div className="mt-4 border border-border px-4 py-3"><p className="text-xs font-medium">Card payment</p><p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">Coming soon</p></div></div>}
+    {!cancelled && remaining > 0 && <div className="mt-7 border-t border-border pt-6"><p className="text-[10px] uppercase tracking-[0.16em] text-sage">Payment</p><MpesaPaymentButton orderId={order.id} disabled={busy} onBusyChange={setBusy}/><div className="mt-4 border border-border px-4 py-3"><p className="text-xs font-medium">Card payment</p><p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">Coming soon</p></div></div>}
     {error && <p role="alert" className="mt-4 text-sm text-status-error">{error}</p>}
     <div className="mt-6 flex flex-wrap items-center gap-5"><Link href="/account" className="inline-flex border-b border-gold pb-1 text-xs uppercase tracking-[0.12em]">View my account</Link>{!cancelled && remaining > 0 && <button type="button" disabled={busy} onClick={() => void cancelOrder()} className="text-xs underline underline-offset-4 disabled:opacity-50">{busy ? "Cancelling…" : "Cancel unpaid order"}</button>}</div>
   </section>;

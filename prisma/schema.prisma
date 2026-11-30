@@ -515,6 +515,15 @@ model Payment {
   currency                  String          @default("KES") @db.VarChar(3)
   status                    PaymentStatus   @default(PENDING)
   providerResponseReference String?         @map("provider_response_reference")
+  callbackTokenHash         String?         @unique @map("callback_token_hash")
+  callbackReference         String?         @map("callback_reference")
+  callbackResultCode        Int?            @map("callback_result_code")
+  callbackAmount            Decimal?        @db.Decimal(12, 2) @map("callback_amount")
+  mpesaReceiptNumber        String?         @map("mpesa_receipt_number")
+  callbackReceivedAt        DateTime?       @map("callback_received_at")
+  reconciliationIssue       String?         @map("reconciliation_issue")
+  nextVerificationAt        DateTime?       @map("next_verification_at")
+  verificationAttempts      Int             @default(0) @map("verification_attempts")
   failureCode               String?         @map("failure_code")
   paidAt                    DateTime?       @map("paid_at")
   createdAt                 DateTime        @default(now()) @map("created_at")
@@ -523,6 +532,7 @@ model Payment {
   refunds                   Refund[]
 
   @@index([orderId, status])
+  @@index([nextVerificationAt])
   @@map("payments")
 }
 

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { OrderStatus, PaymentMethod, PaymentProvider as PaymentProviderKind, PaymentStatus, Prisma, PrismaClient, ProductType } from "@/generated/prisma";
 import { consumeReservationInTransaction, releaseStockInTransaction, StockLine } from "../inventory/service";
 import { parseKes } from "../orders/money";
@@ -12,7 +13,7 @@ function providerKind(name: string): PaymentProviderKind {
 }
 
 // All payment paths take the order lock before the payment/inventory rows, as does expiry.
-async function lockOrder(tx: Prisma.TransactionClient, id: string, userId?: string) {
+export async function lockOrder(tx: Prisma.TransactionClient, id: string, userId?: string) {
   const owner = userId ? Prisma.sql`AND user_id = ${userId}::uuid` : Prisma.empty;
   const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM orders WHERE id = ${id}::uuid ${owner} FOR UPDATE`);
   if (!rows.length) throw new Error("ORDER_NOT_FOUND");
@@ -22,6 +23,7 @@ async function lockOrder(tx: Prisma.TransactionClient, id: string, userId?: stri
 export async function initiatePayment(client: PrismaClient, provider: PaymentProvider, input: { orderId: string; idempotencyKey: string; userId: string; method: "MPESA" }) {
   const kind = providerKind(provider.name);
   const method = PaymentMethod.MPESA;
+  const callbackToken = randomBytes(32).toString("hex");
   let reusedActiveAttempt = false;
   const payment = await client.$transaction(async (tx) => {
     await lockOrder(tx, input.orderId, input.userId);
@@ -51,6 +53,7 @@ export async function initiatePayment(client: PrismaClient, provider: PaymentPro
       provider: kind,
       paymentMethod: method,
       idempotencyKey: input.idempotencyKey,
+      callbackTokenHash: createHash("sha256").update(callbackToken).digest("hex"),
       amount: order.totalAmount,
       currency: order.currency,
       status: PaymentStatus.PENDING,
@@ -58,6 +61,7 @@ export async function initiatePayment(client: PrismaClient, provider: PaymentPro
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
   if (!payment) throw new Error("CHECKOUT_EXPIRED");
+  if (reusedActiveAttempt && payment.reconciliationIssue) throw new Error(payment.reconciliationIssue === "MPESA_REQUEST_OUTCOME_UNKNOWN" ? payment.reconciliationIssue : "PAYMENT_RECONCILIATION_REQUIRED");
   if (reusedActiveAttempt) return { paymentId: payment.id, status: payment.status, instruction: undefined };
   if (payment.providerReference) return { paymentId: payment.id, status: payment.status, instruction: undefined };
   if (payment.status !== PaymentStatus.PENDING) throw new Error("PAYMENT_ATTEMPT_NOT_PENDING");
@@ -77,12 +81,14 @@ export async function initiatePayment(client: PrismaClient, provider: PaymentPro
       currency: "KES",
       customerEmail: order.user.email,
       customerPhone,
+      callbackToken,
       idempotencyKey: input.idempotencyKey,
     });
   } catch (error) {
+    const uncertain = error instanceof Error && error.message === "MPESA_REQUEST_OUTCOME_UNKNOWN";
     await client.payment.updateMany({
       where: { id: payment.id, status: PaymentStatus.PENDING },
-      data: { status: PaymentStatus.FAILED, failureCode: error instanceof IntegrationNotConfiguredError ? "PROVIDER_NOT_CONFIGURED" : "PROVIDER_INITIATION_FAILED" },
+      data: uncertain ? { reconciliationIssue: "MPESA_REQUEST_OUTCOME_UNKNOWN" } : { status: PaymentStatus.FAILED, failureCode: error instanceof IntegrationNotConfiguredError ? "PROVIDER_NOT_CONFIGURED" : "PROVIDER_INITIATION_FAILED" },
     });
     throw error;
   }
@@ -108,9 +114,14 @@ export async function applyVerifiedPaymentEvent(client: PrismaClient, provider: 
     await expireOrderInTransaction(tx, reference.orderId, new Date());
     const payment = await tx.payment.findUnique({ where: { providerReference: event.providerReference }, include: { order: { include: { items: true } } } });
     if (!payment || payment.provider !== kind) throw new Error("PAYMENT_REFERENCE_NOT_FOUND");
+    if (payment.reconciliationIssue || payment.callbackReference !== event.providerReference || payment.callbackResultCode === null ||
+      (payment.callbackResultCode === 0) !== (event.status === "SUCCEEDED")) throw new Error("PAYMENT_EVIDENCE_CONFLICT");
     if (event.merchantReference && payment.order.orderNumber !== event.merchantReference) throw new Error("PAYMENT_ORDER_REFERENCE_MISMATCH");
-    if (payment.currency !== event.currency || (event.amount !== undefined && parseKes(payment.amount.toFixed(2)) !== parseKes(event.amount))) throw new Error("PAYMENT_AMOUNT_MISMATCH");
+    if (payment.currency !== event.currency || payment.order.currency !== event.currency ||
+      (event.status === "SUCCEEDED" && (!payment.callbackAmount?.equals(payment.amount) ||
+        !payment.amount.equals(payment.order.totalAmount) || parseKes(payment.amount.toFixed(2)) !== parseKes(event.amount)))) throw new Error("PAYMENT_AMOUNT_MISMATCH");
     if (payment.providerEventReference === event.eventId) return { duplicate: true, paymentId: payment.id, status: payment.status };
+    await tx.payment.update({ where: { id: payment.id }, data: { nextVerificationAt: null } });
     if (payment.order.status === "CANCELLED") {
       if (event.status === "SUCCEEDED") {
         await tx.payment.update({ where: { id: payment.id }, data: { status: "SUCCEEDED", paidAt: event.occurredAt, providerEventReference: event.eventId, providerResponseReference: event.eventId, failureCode: null } });

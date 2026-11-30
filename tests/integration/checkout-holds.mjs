@@ -45,7 +45,7 @@ try {
   const env = {
     ...process.env, NODE_ENV: "production", APP_URL: "https://shop.example.invalid", DATABASE_URL: database, CRON_SECRET: secret, AUTH_SECRET: secret,
     MPESA_ENVIRONMENT: "sandbox", MPESA_CONSUMER_KEY: "fixture", MPESA_CONSUMER_SECRET: "fixture", MPESA_PASSKEY: "fixture",
-    MPESA_SHORTCODE: "174379", MPESA_CALLBACK_URL: "https://example.invalid/callback", MPESA_TRANSACTION_TYPE: "CustomerPayBillOnline",
+    MPESA_SHORTCODE: "174379", MPESA_PARTY_B: "", MPESA_CALLBACK_URL: "https://shop.example.invalid/api/payments/webhooks/mpesa", MPESA_TRANSACTION_TYPE: "CustomerPayBillOnline",
     TEST_COMMERCE_DIR: temp, R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: secret, R2_BUCKET_NAME: "fixture",
     R2_PUBLIC_BASE_URL: "https://media.example.invalid", R2_CUSTOMER_ENCRYPTION_KEY: randomBytes(32).toString("base64url"), ADMIN_TOTP_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
     BREVO_API_KEY: "fixture", BREVO_SENDER_EMAIL: "sender@example.invalid", CHECKOUT_SHIPPING_OPTIONS_JSON: JSON.stringify([{ code: "pickup", name: "Test pickup", amount: "0" }]),
@@ -76,22 +76,30 @@ try {
     const r = await post("/api/auth/login", { email, password: secret }); assert.equal(r.status, 200);
     return { id, addressId, ip, cookie: r.headers.getSetCookie().find(s => s.startsWith("__Host-resin_session=")).split(";")[0] };
   }
-  async function artwork(stock) {
+  async function artwork(stock, price = 50) {
     const id = randomUUID(), slug = `fixture-${id}`;
-    await client.query("INSERT INTO products(id,name,slug,description,product_type,price,sku,is_published,updated_at) VALUES($1,'Test piece',$2,'Fixture','READY_MADE',50,$2,true,now())", [id, slug]);
+    await client.query("INSERT INTO products(id,name,slug,description,product_type,price,sku,is_published,updated_at) VALUES($1,'Test piece',$2,'Fixture','READY_MADE',$3,$2,true,now())", [id, slug, price]);
     await client.query("INSERT INTO inventory(id,product_id,quantity_on_hand,updated_at) VALUES($1,$2,$3,now())", [randomUUID(), id, stock]);
     return id;
   }
   const stock = id => one("SELECT quantity_on_hand AS hand, quantity_reserved AS reserved FROM inventory WHERE product_id=$1", [id]);
   const checkout = (buyer, lines, key = randomUUID()) => post("/api/checkout", { lines, addressId: buyer.addressId, shippingOptionCode: "pickup", idempotencyKey: key }, buyer);
   const start = (buyer, order) => post("/api/payments/mpesa/initiate", { orderId: order.id, idempotencyKey: randomUUID() }, buyer);
-  const callback = ref => post("/api/payments/webhooks/mpesa", { Body: { stkCallback: { CheckoutRequestID: ref, ResultCode: 0 } } });
+  const callback = async (ref, options = {}) => {
+    const stk = JSON.parse(await readFile(join(temp, `${ref}.json`), "utf8"));
+    return post(stk.callback, { Body: { stkCallback: { CheckoutRequestID: ref, ResultCode: options.code ?? 0,
+      CallbackMetadata: { Item: options.amount === null ? [] : [{ Name: "Amount", Value: options.amount ?? stk.amount }, { Name: "MpesaReceiptNumber", Value: "FIXTURE001" }] } } } });
+  };
+  async function until(check) {
+    for (let i = 0; i < 200; i++) { if (await check()) return; await wait(50); }
+    throw new Error("Timed out waiting for recorded payment evidence or receipt");
+  }
   const cron = () => fetch(base + "/api/cron/expire-orders", { method: "POST", headers: { authorization: `Bearer ${secret}` } });
   const expire = id => client.query("UPDATE orders SET expires_at=timestamp '2000-01-01' WHERE id=$1", [id]);
   const line = (productId, quantity) => ({ productId, quantity });
 
   const a = await buyer(1), b = await buyer(2), c = await buyer(3);
-  const last = await artwork(1), several = await artwork(3);
+  const last = await artwork(1, 5), several = await artwork(3);
   await expect(checkout(c, [line(several, 2), line(last, 2)]), 409);
   assert.deepEqual(await stock(several), { hand: 3, reserved: 0 });
   await expect(checkout(c, [line(last, 1), line(last, 1)]), 409);
@@ -115,12 +123,18 @@ try {
   const ref = prompt.instruction.providerReference;
   const events = await Promise.all([expect(callback(ref), 200), expect(callback(ref), 200)]);
   assert.equal(events.filter(r => r.duplicate).length, 1);
+  await until(async () => (await one("select status from orders where id=$1", [order.id])).status === "REFUND_PENDING");
+  await until(async () => (await one("select status from notification_logs where order_id=$1", [order.id]))?.status === "SENT");
   assert.deepEqual(await stock(last), { hand: 1, reserved: 1 });
   assert.equal((await one("SELECT status FROM orders WHERE id=$1", [order.id])).status, "REFUND_PENDING");
   assert.equal((await one("SELECT count(*)::int AS n FROM refunds WHERE status='PENDING'")).n, 1);
   const timely = await expect(start(loser, replacement), 200);
+  assert.equal(JSON.parse(await readFile(join(temp, `${timely.instruction.providerReference}.json`), "utf8")).amount, 5);
+  const samePrompt = await expect(start(loser, replacement), 200);
+  assert.equal(samePrompt.paymentId, timely.paymentId);
   await writeFile(join(temp, "mail-offline"), "");
   await expect(callback(timely.instruction.providerReference), 200);
+  await until(async () => (await one("select status from notification_logs where order_id=$1", [replacement.id]))?.status === "FAILED");
   const receiptJob = await one("select id,status from notification_logs where order_id=$1 and provider='commerce-brevo'", [replacement.id]);
   assert.equal(receiptJob.status, "FAILED");
   const pendingArchive = await readFile(join(temp, `${receiptJob.id}.bin`));
@@ -146,6 +160,7 @@ try {
   await expire(uncollected.id);
   // Callback arrives before any sweeper: it must still enforce expiry itself.
   await expect(callback(uncollectedPrompt.instruction.providerReference), 200);
+  await until(async () => (await one("select status from orders where id=$1", [uncollected.id])).status === "REFUND_PENDING");
   assert.deepEqual(await stock(several), { hand: 3, reserved: 0 });
   const abandoned = await expect(checkout(c, [line(several, 3)]), 201);
   await expire(abandoned.id);
@@ -154,6 +169,68 @@ try {
   assert.equal((await expect(cron(), 200)).expired, 0);
   const { checkCustomerDocuments } = await import("./customer-documents.mjs");
   await checkCustomerDocuments({ base, origin: env.APP_URL, temp, client, one, expect, post, cron, buyer, winner, loser, order, replacement, abandoned, secret, callback, paidRef: timely.instruction.providerReference });
+  const payer = await buyer(11);
+  async function fiveShillingOrder() {
+    const piece = await artwork(1, 5);
+    const pending = await expect(checkout(payer, [line(piece, 1)]), 201);
+    const instruction = await expect(start(payer, pending), 200);
+    return { piece, id: pending.id, ref: instruction.instruction.providerReference };
+  }
+  const paymentState = id => one("select p.*,o.status as order_state from payments p join orders o on o.id=p.order_id where o.id=$1", [id]);
+  const receipts = async id => (await one("select count(*)::int as n from notification_logs where order_id=$1 and notification_type='PAYMENT_CONFIRMATION'", [id])).n;
+  for (const [amount, issue] of [[4, "PAYMENT_AMOUNT_MISMATCH"], [null, "CALLBACK_AMOUNT_MISSING"]]) {
+    const held = await fiveShillingOrder();
+    await expect(callback(held.ref, { amount }), 200);
+    await expect(cron(), 200);
+    const p = await paymentState(held.id);
+    assert.equal(p.reconciliation_issue, issue); assert.equal(p.order_state, "PENDING_PAYMENT"); assert.equal(p.paid_at, null);
+    assert.equal(p.verification_attempts, 0); assert.equal(await receipts(held.id), 0);
+    assert.deepEqual(await stock(held.piece), { hand: 1, reserved: 1 });
+    await expire(held.id); await expect(cron(), 200); assert.deepEqual(await stock(held.piece), { hand: 1, reserved: 0 });
+  }
+  const absent = await fiveShillingOrder();
+  await expect(cron(), 200);
+  assert.equal((await paymentState(absent.id)).callback_received_at, null);
+  assert.equal(await receipts(absent.id), 0); await expire(absent.id); await expect(cron(), 200);
+  assert.deepEqual(await stock(absent.piece), { hand: 1, reserved: 0 });
+
+  const retry = await fiveShillingOrder();
+  const noToken = { Body: { stkCallback: { CheckoutRequestID: retry.ref, ResultCode: 0 } } };
+  await expect(post("/api/payments/webhooks/mpesa", noToken), 404);
+  await expect(post(`/api/payments/webhooks/mpesa/${"0".repeat(64)}`, noToken), 404);
+  await expect(post("/api/payments/webhooks/mpesa", { padding: "x".repeat(17000) }), 413);
+  assert.equal((await paymentState(retry.id)).callback_received_at, null);
+  await writeFile(join(temp, "query-result"), "");
+  await expect(callback(retry.ref), 200);
+  await until(async () => (await one("select verification_attempts=1 and next_verification_at < updated_at + interval '40 seconds' as scheduled from payments where order_id=$1", [retry.id])).scheduled);
+  assert.equal((await paymentState(retry.id)).order_state, "PENDING_PAYMENT"); assert.equal(await receipts(retry.id), 0);
+  await rm(join(temp, "query-result"));
+  await client.query("update payments set next_verification_at=timestamp '2000-01-01' where order_id=$1", [retry.id]);
+  await expect(cron(), 200);
+  await until(async () => (await paymentState(retry.id)).order_state === "CONFIRMED");
+  assert.equal(await receipts(retry.id), 1);
+  const failure = await fiveShillingOrder();
+  await writeFile(join(temp, "query-result"), "1032");
+  await expect(callback(failure.ref, { code: 1032, amount: null }), 200);
+  await until(async () => (await paymentState(failure.id)).order_state === "CANCELLED");
+  assert.equal((await paymentState(failure.id)).status, "CANCELLED"); assert.equal(await receipts(failure.id), 0);
+  assert.deepEqual(await stock(failure.piece), { hand: 1, reserved: 0 });
+  const conflict = await fiveShillingOrder();
+  await expect(callback(conflict.ref), 200);
+  await until(async () => (await paymentState(conflict.id)).reconciliation_issue === "MPESA_CALLBACK_QUERY_MISMATCH");
+  assert.equal(await receipts(conflict.id), 0); await rm(join(temp, "query-result"));
+  const uncertain = await expect(checkout(payer, [line(await artwork(1, 5), 1)]), 201);
+  await writeFile(join(temp, "ack-unavailable"), "");
+  const lostAck = await expect(start(payer, uncertain), 503); assert.equal(lostAck.code, "MPESA_REQUEST_OUTCOME_UNKNOWN");
+  await rm(join(temp, "ack-unavailable"));
+  assert.equal((await expect(start(payer, uncertain), 503)).code, lostAck.code);
+  assert.equal((await one("select count(*)::int as n from payments where order_id=$1", [uncertain.id])).n, 1);
+  assert.equal(await receipts(uncertain.id), 0);
+  if (process.argv.includes("--payment-browser")) {
+    const { checkPaymentBrowser } = await import("./payment-browser.mjs");
+    await checkPaymentBrowser({ base, origin: env.APP_URL, customer: await buyer(13), productId: await artwork(1, 5), callback, until, temp });
+  }
+  console.log("Daraja KES 5 fixtures passed: exact payment and receipt, no callback, missing amount, KES 4 underpayment, query conflict, cancellation and verification retry. No handset contacted.");
   console.log("Checkout holds passed: last-unit race, partial stock, cart limits, ten-minute expiry, replays, in-flight expiry, late refund review, timely settlement, cancellation and stock-read cleanup. No external payments.");
 } finally {
   if (app) { app.kill(); await stopped; }

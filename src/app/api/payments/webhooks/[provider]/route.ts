@@ -1,21 +1,29 @@
-import { getPaymentProvider } from "@/modules/payments/providers";
-import { applyVerifiedPaymentEvent } from "@/modules/payments/service";
-import { prisma } from "@/lib/db";
-import { IntegrationNotConfiguredError } from "@/modules/payments/contracts";
-import { attemptCommerceMail } from "@/modules/communications/commerce-mail";
+import { after } from "next/server";
+import { readBoundedBody } from "@/lib/read-bounded-body";
+import { recordMpesaCallback, verifyRecordedPayment } from "@/modules/payments/confirmation";
+import { readStkCallback } from "@/modules/payments/providers";
 
-export async function POST(_request: Request, context: { params: Promise<{ provider: string }> }) {
-  const { provider } = await context.params;
+const limit = 16 * 1024;
+const tooLarge = () => new Error("CALLBACK_TOO_LARGE");
+
+export async function POST(request: Request, context: { params: Promise<{ provider: string; token?: string }> }) {
+  const { provider, token } = await context.params;
+  if (provider !== "mpesa") return Response.json({ error: { code: "PROVIDER_NOT_FOUND" } }, { status: 404 });
+  if (!request.body) return Response.json({ error: { code: "INVALID_CALLBACK" } }, { status: 400 });
+  if (Number(request.headers.get("content-length")) > limit) return Response.json({ error: { code: "CALLBACK_TOO_LARGE" } }, { status: 413 });
+  let callback;
+  try { callback = readStkCallback(await readBoundedBody(request.body, limit, tooLarge)); }
+  catch (error) {
+    const oversized = error instanceof Error && error.message === "CALLBACK_TOO_LARGE";
+    return Response.json({ error: { code: oversized ? "CALLBACK_TOO_LARGE" : "INVALID_CALLBACK" } }, { status: oversized ? 413 : 400 });
+  }
   try {
-    if (provider !== "mpesa") return Response.json({ error: { code: "PROVIDER_NOT_FOUND" } }, { status: 404 });
-    const adapter = getPaymentProvider(provider);
-    const event = await adapter.verifyWebhook(new Uint8Array(await _request.arrayBuffer()), _request.headers);
-    const applied = await applyVerifiedPaymentEvent(prisma, adapter, event);
-    if (applied.status === "SUCCEEDED" && !applied.duplicate) await attemptCommerceMail(`receipt:${applied.paymentId}`);
-    return Response.json({ received: true, duplicate: applied.duplicate }, { status: 200 });
+    const saved = await recordMpesaCallback(callback, token);
+    if (!saved) return Response.json({ error: { code: "UNKNOWN_CALLBACK" } }, { status: 404 });
+    if (saved.verify) after(() => verifyRecordedPayment(saved.paymentId));
+    return Response.json({ ResultCode: 0, ResultDesc: "Received", received: true, duplicate: saved.duplicate });
   } catch (error) {
-    if (error instanceof IntegrationNotConfiguredError) return Response.json({ error: { code: error.code } }, { status: 503 });
-    console.error("Payment webhook rejected", error instanceof Error ? error.message : "unknown error");
-    return Response.json({ error: { code: "WEBHOOK_REJECTED" } }, { status: 400 });
+    console.error("Could not record M-Pesa callback", error instanceof Error ? error.name : "unknown error");
+    return Response.json({ error: { code: "CALLBACK_STORAGE_UNAVAILABLE" } }, { status: 503 });
   }
 }

@@ -9,6 +9,7 @@ export interface PaymentInitiation {
   customerEmail: string;
   customerPhone: string;
   idempotencyKey: string;
+  callbackToken: string;
 }
 
 export interface ProviderPaymentInstruction {
@@ -19,21 +20,25 @@ export interface ProviderPaymentInstruction {
   customerAction?: { kind: "PROMPT" | "REDIRECT"; message: string };
 }
 
-export interface VerifiedPaymentEvent {
+export interface StkCallback {
+  checkoutRequestId: string;
+  resultCode: number;
+  amount: string | null;
+  receiptNumber: string | null;
+}
+
+export type VerifiedPaymentEvent = {
   eventId: string;
   providerReference: string;
   merchantReference?: string;
-  status: "SUCCEEDED" | "FAILED" | "CANCELLED";
-  /** Daraja query confirms the server-created STK request by checkout ID; it does not return a trusted amount. */
-  amount?: string;
   currency: "KES";
   occurredAt: Date;
-}
+} & ({ status: "SUCCEEDED"; amount: string } | { status: "FAILED" | "CANCELLED"; amount?: never });
 
 export interface PaymentProvider {
   readonly name: string;
   initiate(input: PaymentInitiation): Promise<ProviderPaymentInstruction>;
-  verifyWebhook(rawBody: Uint8Array, headers: Headers): Promise<VerifiedPaymentEvent>;
+  verifyCallback(callback: StkCallback): Promise<VerifiedPaymentEvent>;
   refund(input: { providerReference: string; amount: string; idempotencyKey: string }): Promise<{ refundReference: string }>;
 }
 
@@ -50,6 +55,6 @@ export class UnconfiguredPaymentProvider implements PaymentProvider {
   readonly name: string;
   constructor(name: string) { this.name = name; }
   async initiate(): Promise<ProviderPaymentInstruction> { throw new IntegrationNotConfiguredError(this.name); }
-  async verifyWebhook(): Promise<VerifiedPaymentEvent> { throw new IntegrationNotConfiguredError(this.name); }
+  async verifyCallback(): Promise<VerifiedPaymentEvent> { throw new IntegrationNotConfiguredError(this.name); }
   async refund(): Promise<{ refundReference: string }> { throw new IntegrationNotConfiguredError(this.name); }
 }

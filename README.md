@@ -21,11 +21,12 @@ Cookie settings are available from the first-visit notice or **Privacy → Cooki
 - `npm run lint`
 - `npm run build`
 - `npm run test:checkout` runs competing buyers and payment/expiry races against a disposable local PostgreSQL cluster and mock Daraja. Requires `initdb` and `pg_ctl` on PATH; does not use the configured shop database.
+- `npm run test:payments` also drives the KSh 5 flow in Chromium from artwork to cart, payment status and receipt download. Install the test browser with `npx playwright install chromium`.
 - `npm run test:navigation` also exercises customer and MFA-protected admin navigation with one tap on iPhone-sized WebKit and one click on desktop Chromium. It records an external sale in the disposable database and checks the entry form and sales history at phone, tablet and desktop widths. Install the test browsers once with `npx playwright install webkit chromium`.
 
 ## Integrations
 
-- Payments: Safaricom Daraja M-Pesa STK Push. The callback must be a publicly reachable HTTPS URL ending in `/api/payments/webhooks/mpesa`.
+- Payments: Safaricom Daraja M-Pesa STK Push. Set `MPESA_CALLBACK_URL` to the public HTTPS **base** ending in `/api/payments/webhooks/mpesa`. The shop appends a random per-attempt path segment. Both the base and its subpaths must reach the app directly, without a login screen or redirect. Redact those paths in proxy/access logs. For Buy Goods, set `MPESA_PARTY_B` if the receiving till differs from the credential shortcode.
 - Product images: Cloudflare R2. Set the S3-compatible credentials and a public custom-domain base URL. Admin image uploads pass through the authenticated app server, so browser-side R2 CORS is not required.
 - Email: Brevo.
 
@@ -38,6 +39,16 @@ Use the **same R2 bucket** as the public catalogue, but never upload plaintext c
 Both submission forms accept up to three JPEG, PNG, WebP or AVIF photos (4 MiB combined, 32 megapixels per image). They are decoded, oriented, resized to fit 1800px, stripped of original metadata, and re-encoded as JPEG before encryption. A bad upload fails the submission instead of silently dropping a photo.
 
 Only a provider-verified successful payment creates a payment receipt. The buyer receives a PDF and can download the archived copy from the order detail. A late charge receives a receipt explicitly stating that the order will not be fulfilled and is under refund review. This is a payment receipt, not a tax invoice. Configure `APP_URL`, the Brevo transactional sender, R2, and the authenticated per-minute expiry job: that job also retries queued receipt archival and transactional emails if a provider is unavailable. Notifications do not require newsletter consent.
+
+### Daraja verification and go-live check
+
+Apply the additive [payment evidence migration](prisma/migrations/20261201000000_mpesa_confirmation/migration.sql) before deploying this version. Set `APP_URL` to the public shop origin and schedule `POST /api/cron/expire-orders` **every minute** with `Authorization: Bearer <CRON_SECRET>`. The job retries recorded callbacks and receipts; it cannot invent a missing callback. The previous unsuffixed webhook accepts only pre-upgrade attempts with a known Daraja checkout reference.
+
+An HTTP acknowledgement means the callback was **recorded**, not that the order was paid. New attempts use a private callback URL, not a purported Safaricom signature. The shop requires the reported amount to match **both** the stored attempt and order total, and independently queries Daraja for the same checkout ID and result. A missing amount, conflicting evidence, or an uncertain prompt acknowledgement never triggers a second debit, fulfilment or a receipt automatically. Inspect **Admin → Orders → order → M-Pesa reconciliation** and compare with the merchant statement. The stock hold still expires after ten minutes. Do not dispatch or issue a refund solely from a callback, an SMS or a screenshot.
+
+`npm run test:checkout` uses a disposable database, a mock Daraja provider, encrypted fixture storage and a mock inbox. It covers a KSh 5 order, a KSh 4 callback, missing and contradictory evidence, repeat deliveries, cancellations, delayed queries and receipt retries. It does **not** prove that Safaricom can deliver to a deployed environment.
+
+For a live smoke test, first verify the host is using the approved production shortcode, passkey and receiver, and that R2, the transactional sender and cron are configured. From a verified test customer's normal checkout, confirm a **final total of exactly KSh 5**, including delivery and tax. Send one prompt; the account holder should approve only the expected merchant and amount on their handset. Match the order number, checkout reference, callback amount, verified status and merchant statement, then compare the emailed PDF with the authenticated download. If the prompt or callback is missing, stop and reconcile rather than paying again.
 
 A custom artwork submission or unaccepted quotation does not generate an invoice. Accepting a quotation issues an itemised **custom artwork invoice** using the order's confirmed prices, delivery, discount and VAT snapshots. The same PDF is securely archived, emailed and available from the customer's and studio's order pages. Previously accepted custom orders can also download their invoice. No historical receipt is overwritten or re-emailed. Neither document is an eTIMS tax invoice.
 

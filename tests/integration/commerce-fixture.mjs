@@ -38,10 +38,20 @@ globalThis.fetch = async (input, init) => {
   if (url.pathname === "/oauth/v1/generate") return Response.json({ access_token: "fixture" });
   const body = init?.body ? await new Response(init.body).json() : await input.clone().json();
   if (url.pathname === "/mpesa/stkpush/v1/processrequest") {
-    return Response.json({ ResponseCode: "0", MerchantRequestID: "test-merchant", CheckoutRequestID: `test-${body.AccountReference}` });
+    const ref = `test-${body.AccountReference}`;
+    if (!/^[a-z0-9]{1,12}$/i.test(body.AccountReference)) throw new Error("Invalid account reference");
+    const callback = new URL(body.CallBackURL);
+    if (callback.origin !== "https://shop.example.invalid" || !/^\/api\/payments\/webhooks\/mpesa\/[a-f0-9]{64}$/.test(callback.pathname)) throw new Error("Invalid fixture callback");
+    await fs.writeFile(join(dir, `${ref}.json`), JSON.stringify({ amount: body.Amount, callback: callback.pathname }), { flag: "wx" });
+    try { await fs.access(join(dir, "ack-unavailable")); return new Response(null, { status: 503 }); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+    return Response.json({ ResponseCode: "0", MerchantRequestID: "test-merchant", CheckoutRequestID: ref });
   }
   if (url.pathname === "/mpesa/stkpushquery/v1/query") {
-    return Response.json({ ResponseCode: "0", ResultCode: "0", CheckoutRequestID: body.CheckoutRequestID });
+    let resultCode = "0";
+    try { resultCode = await fs.readFile(join(dir, "query-result"), "utf8"); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+    return Response.json({ ResponseCode: "0", ResultCode: resultCode || undefined, CheckoutRequestID: body.CheckoutRequestID });
   }
   throw new Error("Unexpected payment provider request");
 };
