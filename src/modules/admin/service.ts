@@ -7,7 +7,8 @@ import { adjustInventoryInTransaction, releaseStockInTransaction, type StockLine
 import { transitionOrder } from "@/modules/orders/state";
 import { recordExternalSale } from "@/modules/external-sales/service";
 import { recordManualShipmentInTransaction } from "@/modules/shipping/service";
-import { identityEmailTemplate, sendIdentityEmail } from "@/modules/identity/notifications";
+import { sendIdentityEmail } from "@/modules/identity/notifications";
+import { studioLetter } from "@/modules/communications/letter";
 import { formatKes, parseKes } from "@/modules/orders/money";
 import { calculateCheckoutTotals, decimalPercentageToBasisPoints } from "@/modules/checkout/pricing";
 import { calculateVat } from "@/modules/orders/money";
@@ -276,15 +277,19 @@ export async function issueQuotation(actorId: string, id: string, input: { descr
     return { quotation, user: request.user, trackingNumber: request.trackingNumber };
   });
   const url = `${process.env.APP_URL || "http://localhost:3000"}/account?section=commissions&tracking=${result.trackingNumber}`;
-  await sendIdentityEmail({ userId: result.user.id, to: result.user.email, type: NotificationType.QUOTATION_NOTIFICATION, subject: "A quotation is ready for your artwork request", html: identityEmailTemplate("Your artwork quotation is ready", `Hello ${result.user.name}, the studio has prepared a quotation for your custom artwork request. Artwork: KSh ${result.quotation.amount.toFixed(2)}. Delivery: KSh ${result.quotation.deliveryAmount.toFixed(2)}. Review the timing and terms in your account.`, url) });
+  await sendIdentityEmail({ userId: result.user.id, to: result.user.email, type: NotificationType.QUOTATION_NOTIFICATION, subject: `Artwork quotation · ${result.trackingNumber}`,
+    ...studioLetter({ title: "Your artwork quotation is ready", paragraphs: [`Hello ${result.user.name},`, `The studio has priced your request ${result.trackingNumber}. Artwork: KSh ${result.quotation.amount.toFixed(2)}. Delivery: KSh ${result.quotation.deliveryAmount.toFixed(2)}.`, "Review the scope, timing and terms in your account. An invoice is issued only if you accept."], action: { label: "Review quotation", url } }) });
   return result.quotation;
 }
 
 export async function answerQuotation(customerId: string, quotationId: string, accept: boolean) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const quotation = await tx.quotation.findUnique({ where: { id: quotationId }, include: { customRequest: true, order: { select: { id: true, orderNumber: true, totalAmount: true, currency: true } } } });
     if (!quotation || quotation.customRequest.userId !== customerId) throw new Error("QUOTATION_NOT_FOUND");
-    if (quotation.status === QuotationStatus.ACCEPTED && quotation.order) return { id: quotation.id, status: QuotationStatus.ACCEPTED, orderId: quotation.order.id, orderNumber: quotation.order.orderNumber, totalAmount: quotation.order.totalAmount.toFixed(2), currency: quotation.order.currency };
+    if (quotation.status === QuotationStatus.ACCEPTED && quotation.order) {
+      if (accept) await queueCommerceMail(tx, `invoice:${quotation.order.id}`, customerId, quotation.order.id);
+      return { id: quotation.id, status: QuotationStatus.ACCEPTED, orderId: quotation.order.id, orderNumber: quotation.order.orderNumber, totalAmount: quotation.order.totalAmount.toFixed(2), currency: quotation.order.currency };
+    }
     if (quotation.status !== QuotationStatus.SENT || quotation.expiresAt <= new Date() || ["DECLINED", "CANCELLED", "CONVERTED", "EXPIRED"].includes(quotation.customRequest.status)) throw new Error("QUOTATION_UNAVAILABLE");
     const next = accept ? QuotationStatus.ACCEPTED : QuotationStatus.DECLINED;
     if (!accept) {
@@ -322,8 +327,11 @@ export async function answerQuotation(customerId: string, quotationId: string, a
     await tx.quotation.update({ where: { id: quotation.id }, data: { status: next, respondedAt: new Date() } });
     await tx.customRequest.update({ where: { id: quotation.customRequestId }, data: { status: "CONVERTED" } });
     await tx.auditLog.create({ data: { actorId: customerId, action: "QUOTATION_ACCEPTED_ORDER_CREATED", entityType: "Quotation", entityId: quotation.id, afterData: { orderId: order.id, orderNumber, totalAmount: order.totalAmount.toFixed(2) } } });
+    await queueCommerceMail(tx, `invoice:${order.id}`, customerId, order.id);
     return { id: quotation.id, status: next, orderId: order.id, orderNumber: order.orderNumber, totalAmount: order.totalAmount.toFixed(2), currency: order.currency };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  if (accept && result.orderId) await attemptCommerceMail(`invoice:${result.orderId}`);
+  return result;
 }
 
 export async function createCustomRequest(customerId: string, input: {

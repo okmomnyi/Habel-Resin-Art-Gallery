@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { brandName } from "../../lib/brand.ts";
 
 const AAD = Buffer.from("atelier-admin-totp:v1", "utf8");
 
@@ -40,8 +41,8 @@ export function generateTotpSecret(): string {
 }
 
 export function totpUri(secret: string, accountName: string): string {
-  const label = encodeURIComponent(`Habel Resin Art Gallery:${accountName}`);
-  const query = new URLSearchParams({ secret, issuer: "Habel Resin Art Gallery", algorithm: "SHA1", digits: "6", period: "30" });
+  const label = encodeURIComponent(`${brandName}:${accountName}`);
+  const query = new URLSearchParams({ secret, issuer: brandName, algorithm: "SHA1", digits: "6", period: "30" });
   return `otpauth://totp/${label}?${query.toString()}`;
 }
 

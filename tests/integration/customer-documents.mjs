@@ -84,6 +84,30 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   const declined=(await mails()).filter(m=>m.subject.includes(commission.trackingNumber)&&m.htmlContent.includes("&lt;depth&gt;"));
   assert.equal(declined.length,1);assert.equal(declined[0].to[0].email,(await one("select email from users where id=$1",[loser.id])).email);
 
+  const custom = await expect(post("/api/custom-requests", fields, winner), 201);
+  const offer = await expect(post(`/api/admin/custom-requests/${custom.id}/quotations`, {
+    description: "Pressed flowers in a wall panel", amount: "110.00", deliveryAmount: "20.00", preparationDays: 3,
+    deliveryTerms: "Delivery to the agreed address", expiresAt: new Date(Date.now() + 86400000).toISOString(),
+  }, admin), 201);
+  const invoices = async () => (await mails()).filter(m => m.subject.startsWith("Custom artwork invoice"));
+  assert.equal((await invoices()).length, 0);
+  await client.query("update addresses set is_default=true where id=$1", [winner.addressId]);
+  const accept = () => expect(post(`/api/quotations/${offer.id}/respond`, { decision: "ACCEPT" }, winner), 200);
+  const accepted = await accept(); assert.equal(accepted.totalAmount, "130.00");
+  assert.equal((await accept()).orderId, accepted.orderId);
+  const sent = await invoices(); assert.equal(sent.length, 1);
+  assert(sent[0].textContent.includes("KES 130.00")); assert(sent[0].htmlContent.includes(`${origin}/brand/monogram.png`));
+  const invoicePath = `/api/account/orders/${accepted.orderId}/invoice`;
+  const invoice = await get(invoicePath, winner); assert.equal(invoice.status, 200);
+  assert.equal(invoice.headers.get("cache-control"), "private, no-store");
+  const invoiceBytes = Buffer.from(await invoice.arrayBuffer());
+  assert.equal(invoiceBytes.subarray(0, 5).toString(), "%PDF-");
+  assert.deepEqual(invoiceBytes, Buffer.from(sent[0].attachment[0].content, "base64"));
+  assert.equal((await get(invoicePath, loser)).status, 404); assert.equal((await get(invoicePath)).status, 401);
+  assert.equal((await get(invoicePath, admin)).status, 200);
+  assert.equal((await get(`/api/account/orders/${replacement.id}/invoice`, loser)).status, 404);
+  assert.equal((await get(receiptPath(accepted.orderId), winner)).status, 404);
+
   const returnsPath=`/api/orders/${replacement.id}/returns`, report={orderId:replacement.id,reason:"DAMAGED_DELIVERY",description:"The panel arrived with a chipped edge."};
   await expect(upload(returnsPath,form(report),loser),409);
   await client.query("update orders set status='DELIVERED' where id=$1",[replacement.id]);
@@ -98,6 +122,7 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   assert((await (await get(`/admin/orders/${replacement.id}`, admin)).text()).includes(replacement.orderNumber));
   const aged = await client.query("update sessions set second_factor_verified_at=second_factor_verified_at-interval '13 hours' where user_id=$1 and second_factor_verified_at is not null", [admin.id]);
   assert.equal(aged.rowCount, 1);
+  assert.equal((await get(invoicePath, admin)).status, 403);
   await checkDenied(admin, 403);
   assert((await readdir(temp)).some(n=>n.endsWith(".bin")));
   console.log("Customer documents passed: archived PDF equals emailed copy, replay and late-charge handling, private image processing, return ownership, commission references, retry and rejection email.");

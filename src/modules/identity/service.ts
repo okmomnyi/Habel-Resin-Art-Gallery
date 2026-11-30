@@ -8,6 +8,8 @@ import { AuthorizationError, requireCustomer, type Actor } from "@/lib/security/
 import { newOpaqueToken, hashPassword, sha256, verifyPassword } from "./crypto";
 import { identityEmailTemplate, sendIdentityEmail } from "./notifications";
 import { emailVerificationUrl } from "./verification-link";
+import { appUrl } from "@/lib/app-url";
+export { appUrl };
 import type { RegistrationResult } from "./registration-outcome";
 import { decryptTotpSecret, encryptTotpSecret, findTotpCounter, generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, matchesRecoveryCode, totpUri } from "./mfa";
 
@@ -159,8 +161,8 @@ export async function registerUser(input: { name: string; email: string; passwor
     to: email,
     userId: user.id,
     type: NotificationType.ACCOUNT_VERIFICATION,
-    subject: "Activate your Habel Resin Art Gallery account",
-    html: identityEmailTemplate("Activate your account", "Confirm your email address to activate your Habel Resin Art Gallery account.", url, "Activate my account"),
+    subject: "Activate your Habel Accessories account",
+    ...identityEmailTemplate("Activate your account", "Confirm your email address to activate your Habel Accessories account.", url, "Activate my account"),
   });
   return { status: "created" as const, emailDelivery };
 }
@@ -197,8 +199,8 @@ export async function requestEmailVerification(emailInput: string) {
     to: email,
     userId: user.id,
     type: NotificationType.ACCOUNT_VERIFICATION,
-    subject: "Activate your Habel Resin Art Gallery account",
-    html: identityEmailTemplate("Activate your account", "Confirm your email address to activate your Habel Resin Art Gallery account.", url, "Activate my account"),
+    subject: "Activate your Habel Accessories account",
+    ...identityEmailTemplate("Activate your account", "Confirm your email address to activate your Habel Accessories account.", url, "Activate my account"),
   });
   return { accepted: true as const, emailDelivery };
 }
@@ -418,8 +420,8 @@ export async function requestPasswordReset(emailInput: string) {
     to: email,
     userId: user.id,
     type: NotificationType.PASSWORD_RESET,
-    subject: "Reset your Habel Resin Art Gallery password",
-    html: identityEmailTemplate("Reset your password", "Use this link within 30 minutes to choose a new password.", url.toString()),
+    subject: "Reset your Habel Accessories password",
+    ...identityEmailTemplate("Reset your password", "Use this link within 30 minutes to choose a new password.", url.toString(), "Reset my password"),
   });
   return { accepted: true as const, emailDelivery };
 }
@@ -530,15 +532,4 @@ export async function deleteAddress(actor: Actor, addressId: string) {
       if (next) await tx.address.update({ where: { id: next.id }, data: { isDefault: true } });
     }
   });
-}
-
-export function appUrl(): string {
-  const candidate = process.env.APP_URL || "http://localhost:3000";
-  try {
-    const url = new URL(candidate);
-    if (process.env.NODE_ENV === "production" && url.protocol !== "https:") throw new Error("APP_URL must use HTTPS in production");
-    return url.origin;
-  } catch {
-    throw new Error("APP_URL is invalid");
-  }
 }

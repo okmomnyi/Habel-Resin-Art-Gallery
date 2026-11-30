@@ -1,5 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="12" fill="#1c1917"/>
-  <circle cx="32" cy="32" r="27" fill="none" stroke="#e4bb82" stroke-width="2.5"/>
-  <path fill="#e4bb82" d="M16 17h14v3h-4v9h12v-9h-4v-3h14v3h-4v24h4v3H34v-3h4V34H26v10h4v3H16v-3h4V20h-4z"/>
+  <defs>
+    <linearGradient id="gold" x2="80%" y2="100%">
+      <stop stop-color="#ffebba"/><stop offset=".48" stop-color="#e4bb82"/><stop offset="1" stop-color="#ad8048"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="12" fill="#171410"/>
+  <path d="M43.8 9A26 26 0 1 0 57 32" stroke="#e4bb82" stroke-width="1.8" fill="none"/>
+  <path d="M13.5 21h2.8v10h9.1V21h2.8v23h-2.8V33.3h-9.1V44h-2.8zM35 44l8-23h2.5l8 23h-2.9l-2.1-6.3h-8.8L37.5 44zm5.4-8.7h7.3L44 24.7z" fill="url(#gold)"/>
+  <circle cx="31.6" cy="42.7" r="1.5" fill="#e4bb82"/>
+  <path d="M53.2 11c-2.3-4.1-8-3.1-8 1.4 0 3.4 4.3 6.3 6.2 8.3 1.1 1.1.1 4.7.5 6.3.4 1.9 2.9 1.5 2.8-.5l-.6-4.4c-.2-2.7 2-3.7 3.9-5.8 4.8-5.4 1-10.2-2.8-7.5z" fill="url(#gold)"/>
 </svg>

@@ -11,16 +11,19 @@ afterEach(() => {
   }
 });
 
-const enquiry = { name: "Gallery visitor", email: "visitor@example.com", message: "Is the floral tray available?" };
+const enquiry = { name: "Gallery visitor", email: "visitor@example.com", message: "Can the tray read <Gather> & have a gold edge?" };
 
-test("sends plain text to the configured inbox and lets the studio reply to the visitor", async t => {
+test("sends escaped branded HTML and original plain text to the studio with the visitor as reply-to", async t => {
   const provider = t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     assert.deepEqual(body.to, [{ email: config.CONTACT_RECIPIENT_EMAIL }]);
     assert.deepEqual(body.replyTo, { email: enquiry.email });
     assert.equal(body.sender.email, config.BREVO_SENDER_EMAIL);
     assert.ok(body.textContent.includes(enquiry.message));
-    assert.equal(body.htmlContent, undefined);
+    assert.equal(body.sender.name, "Habel Accessories");
+    assert.match(body.htmlContent, /&lt;Gather&gt; &amp;/);
+    assert.match(body.htmlContent, /\/brand\/monogram\.png/);
+    assert(!body.htmlContent.includes("<Gather>"));
     return Response.json({ messageId: "test-message" }, { status: 201 });
   });
   await sendContactEnquiry({ ...enquiry, to: "other@example.com" });

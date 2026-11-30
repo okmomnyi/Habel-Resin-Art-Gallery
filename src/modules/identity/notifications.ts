@@ -3,11 +3,14 @@ import "server-only";
 import { NotificationStatus, NotificationType } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { postBrevoEmail } from "@/modules/communications/brevo";
+import { brandName } from "@/lib/brand";
+import { studioLetter } from "@/modules/communications/letter";
 
 type EmailMessage = {
   to: string;
   subject: string;
-  html: string;
+  htmlContent: string;
+  textContent: string;
   type: NotificationType;
   userId?: string;
 };
@@ -26,7 +29,6 @@ export async function sendIdentityEmail(message: EmailMessage): Promise<"sent" |
 
   const apiKey = process.env.BREVO_API_KEY;
   const senderEmail = process.env.BREVO_SENDER_EMAIL;
-  const senderName = process.env.BREVO_SENDER_NAME || "Habel Resin Art Gallery";
   if (!apiKey || !senderEmail) {
     await prisma.notificationLog.update({
       where: { id: log.id },
@@ -36,8 +38,8 @@ export async function sendIdentityEmail(message: EmailMessage): Promise<"sent" |
   }
 
   try {
-    const response = await postBrevoEmail({ apiKey, email: senderEmail, name: senderName }, {
-      to: message.to, subject: message.subject, htmlContent: message.html,
+    const response = await postBrevoEmail({ apiKey, email: senderEmail, name: brandName }, {
+      to: message.to, subject: message.subject, htmlContent: message.htmlContent, textContent: message.textContent,
     });
     if (!response.ok) {
       await prisma.notificationLog.update({
@@ -64,14 +66,6 @@ export async function sendIdentityEmail(message: EmailMessage): Promise<"sent" |
   }
 }
 
-export function identityEmailTemplate(title: string, message: string, url: string, buttonLabel = "Continue securely", footerNote = "If you did not request this, you can ignore this email."): string {
-  const safeTitle = escapeHtml(title);
-  const safeMessage = escapeHtml(message);
-  const safeUrl = escapeHtml(url);
-  const safeButtonLabel = escapeHtml(buttonLabel);
-  return `<!doctype html><html><body style="margin:0;background:#f5f1e9;color:#252923;font-family:Arial,sans-serif"><main style="max-width:560px;margin:40px auto;padding:36px;background:#fff"><p style="color:#789a94;letter-spacing:.15em;text-transform:uppercase;font-size:11px">Habel Resin Art Gallery · Kenya</p><h1 style="font-family:Georgia,serif;font-weight:400;font-size:34px">${safeTitle}</h1><p style="line-height:1.7">${safeMessage}</p><p style="margin-top:28px"><a href="${safeUrl}" style="display:inline-block;background:#252923;color:#fff;padding:14px 20px;text-decoration:none">${safeButtonLabel}</a></p><p style="font-size:12px;color:#77766f">${escapeHtml(footerNote)}</p></main></body></html>`;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character);
+export function identityEmailTemplate(title: string, message: string, url: string, buttonLabel = "Continue securely") {
+  return studioLetter({ title, paragraphs: [message], action: { label: buttonLabel, url }, note: "If you did not request this, you can ignore this email." });
 }

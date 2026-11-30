@@ -3,12 +3,14 @@
 import { useSelectedLayoutSegment } from "next/navigation";
 import { GalleryIcon } from "./GalleryIcon";
 import { rememberTheme } from "@/lib/cookie-preferences";
+import { BrandMark } from "./BrandMark";
+import { brandName } from "@/lib/brand";
 
 export function AppThemeBar() {
   const segment = useSelectedLayoutSegment();
   if (segment === "(storefront)") return null;
   return <div className="bg-masthead text-white"><div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-5 sm:px-8 lg:px-12 xl:px-16">
-    <span className="text-sm font-medium">Habel Resin Art Gallery · Kenya</span><ThemeToggle/>
+    <span className="flex items-center gap-2 text-sm font-medium"><BrandMark className="size-6"/>{brandName} · Kenya</span><ThemeToggle/>
   </div></div>;
 }
 

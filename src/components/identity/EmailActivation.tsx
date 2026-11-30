@@ -55,7 +55,7 @@ export function EmailActivation() {
   }, [attempt, router]);
 
   return <section className="w-full max-w-md border border-border bg-surface p-7 sm:p-10">
-    <p className="gallery-kicker">Habel Resin Art Gallery · Customer account</p>
+    <p className="gallery-kicker">Habel Accessories · Customer account</p>
     <h1 className="mt-4 font-serif text-4xl font-semibold">{state === "activating" ? "Activating your account" : "We couldn’t activate this link"}</h1>
     <p role={state === "error" ? "alert" : "status"} aria-live="polite" className="mt-3 leading-7 text-gallery-copy">{message}</p>
     {state === "error" && canRetry && <button type="button" onClick={() => setAttempt((value) => value + 1)} className="gallery-button mt-6 w-full">Try again</button>}

@@ -81,7 +81,7 @@ try {
       create: {
         name: product.name,
         slug: product.slug,
-        description: `SHOWCASE SAMPLE — this listing is for layout and checkout-flow testing only; it is not currently available to purchase. The photo is licensed stock imagery by ${photo.author} via Pexels, not a photograph of Habel Resin Art Gallery inventory. Replace the image, price and product details with an actual studio piece before accepting orders.`,
+        description: `SHOWCASE SAMPLE — this listing is for layout and checkout-flow testing only; it is not currently available to purchase. The photo is licensed stock imagery by ${photo.author} via Pexels, not a photograph of Habel Accessories inventory. Replace the image, price and product details with an actual studio piece before accepting orders.`,
         productType: "READY_MADE",
         price: product.price,
         currency: "KES",

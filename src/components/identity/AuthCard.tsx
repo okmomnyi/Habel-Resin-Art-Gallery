@@ -79,7 +79,7 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
 
   return (
     <section className="w-full max-w-md border border-border bg-surface p-7 sm:p-10">
-      <p className="gallery-kicker">Habel · Customer account</p>
+      <p className="gallery-kicker">Habel Accessories · Customer account</p>
       <h1 className="mt-4 font-serif text-4xl font-semibold">{current.title}</h1>
       <p className="mt-3 leading-7 text-gallery-copy">{current.description}</p>
       {mode === "register" && registrationOutcome ? <div role="status" className="mt-8 space-y-5 border border-border bg-ivory p-5">

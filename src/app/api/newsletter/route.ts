@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db";
 import { rateLimitIdentity, requestClientKey } from "@/modules/identity/rate-limit";
 import { assertSameOrigin, jsonError } from "@/modules/identity/http";
 import { createNewsletterUnsubscribeToken } from "@/modules/communications/newsletter";
+import { brandName } from "@/lib/brand";
+import { studioLetter } from "@/modules/communications/letter";
 
 const inputSchema = z.object({
   email: z.string().trim().email().max(254),
@@ -88,10 +90,10 @@ export async function POST(request: Request) {
         method: "POST",
         headers: { "api-key": apiKey!, "content-type": "application/json" },
         body: JSON.stringify({
-          sender: { email: process.env.BREVO_SENDER_EMAIL, name: process.env.BREVO_SENDER_NAME || "Habel Resin Art Gallery" },
+          sender: { email: process.env.BREVO_SENDER_EMAIL, name: brandName },
           to: [{ email }],
           subject: "Studio notes subscription",
-          htmlContent: `<html><body style="background:#f5f1e9;color:#252923;font-family:Arial,sans-serif"><main style="max-width:560px;margin:40px auto;padding:36px;background:#fff"><p style="color:#789a94;letter-spacing:.15em;text-transform:uppercase;font-size:11px">Habel Resin Art Gallery · Kenya</p><h1 style="font-family:Georgia,serif;font-weight:400">You’re subscribed.</h1><p style="line-height:1.7">Thanks for asking to receive occasional studio notes. You can unsubscribe at any time.</p><p><a href="${unsubscribeUrl.toString()}" style="color:#252923">Unsubscribe from studio notes</a></p></main></body></html>`,
+          ...studioLetter({ title: "You’re subscribed to studio notes", paragraphs: ["Thank you for asking to hear from Habel Accessories. You can unsubscribe at any time."], action: { label: "Unsubscribe from studio notes", url: unsubscribeUrl.href } }),
         }),
         signal: AbortSignal.timeout(8_000),
       });

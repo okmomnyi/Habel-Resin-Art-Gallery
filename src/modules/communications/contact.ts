@@ -1,6 +1,8 @@
 import "server-only";
 import { z } from "zod";
 import { postBrevoEmail } from "./brevo.ts";
+import { studioLetter } from "./letter.ts";
+import { brandName } from "../../lib/brand.ts";
 
 const enquiry = z.object({
   name: z.string().trim().min(1).max(100),
@@ -30,9 +32,9 @@ export async function sendContactEnquiry(input: unknown) {
   const { CONTACT_RECIPIENT_EMAIL: to, BREVO_SENDER_EMAIL: sender, BREVO_API_KEY: apiKey } = config.data;
   let response: Response;
   try {
-    response = await postBrevoEmail({ apiKey, email: sender, name: process.env.BREVO_SENDER_NAME || "Habel Resin Art Gallery" }, {
+    response = await postBrevoEmail({ apiKey, email: sender, name: brandName }, {
       to, replyTo: email, subject: "New enquiry from the gallery contact form",
-      textContent: `From: ${name}\nEmail: ${email}\n\n${message}`,
+      ...studioLetter({ title: "New studio enquiry", paragraphs: [`From: ${name}\nEmail: ${email}`, message], note: "Reply to this message to contact the visitor directly." }),
     });
   } catch (error) {
     console.error("Contact email provider request failed", error instanceof Error ? error.name : "unknown error");

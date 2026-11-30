@@ -1,4 +1,4 @@
-# Habel Resin Art Gallery
+# Habel Accessories
 
 E-commerce storefront and studio administration for original resin artwork.
 
@@ -28,7 +28,7 @@ Cookie settings are available from the first-visit notice or **Privacy → Cooki
 - Product images: Cloudflare R2. Set the S3-compatible credentials and a public custom-domain base URL. Admin image uploads pass through the authenticated app server, so browser-side R2 CORS is not required.
 - Email: Brevo.
 
-## Customer images, tracking and receipts
+## Customer images, tracking and documents
 
 Apply the request-tracking migration (`npm run db:deploy`) before serving the new code. Existing and new commissions get unique `ART-` references; returns get `RET-` references, separate from the shop order and courier numbers. Customers can find their commission by reference under **Account → Custom artwork**. Admins can look it up, open its reference photos, and reject an open request with a customer-facing reason. Rejection closes outstanding quotes and does not cancel a converted or paid order.
 
@@ -37,6 +37,12 @@ Use the **same R2 bucket** as the public catalogue, but never upload plaintext c
 Both submission forms accept up to three JPEG, PNG, WebP or AVIF photos (4 MiB combined, 32 megapixels per image). They are decoded, oriented, resized to fit 1800px, stripped of original metadata, and re-encoded as JPEG before encryption. A bad upload fails the submission instead of silently dropping a photo.
 
 Only a provider-verified successful payment creates a payment receipt. The buyer receives a PDF and can download the archived copy from the order detail. A late charge receives a receipt explicitly stating that the order will not be fulfilled and is under refund review. This is a payment receipt, not a tax invoice. Configure `APP_URL`, the Brevo transactional sender, R2, and the authenticated per-minute expiry job: that job also retries queued receipt archival and transactional emails if a provider is unavailable. Notifications do not require newsletter consent.
+
+A custom artwork submission or unaccepted quotation does not generate an invoice. Accepting a quotation issues an itemised **custom artwork invoice** using the order's confirmed prices, delivery, discount and VAT snapshots. The same PDF is securely archived, emailed and available from the customer's and studio's order pages. Previously accepted custom orders can also download their invoice. No historical receipt is overwritten or re-emailed. Neither document is an eTIMS tax invoice.
+
+Emails use the Habel Accessories sender name, a branded HTML letterhead and a plain-text alternative. Set `APP_URL` to the public HTTPS shop origin so email logos and links resolve. The PDF embeds the logo locally and needs no external images to print.
+
+The [studio logo](docs/Logo.jpeg) is the source for the letterhead and social preview. The [compact SVG](src/app/icon.svg) is the source for browser and touch icons. To refresh the derived assets, run `node scripts/generate-brand-assets.mjs`.
 
 ## Admin team and authenticator setup
 

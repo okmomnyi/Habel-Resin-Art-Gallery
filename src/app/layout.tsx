@@ -3,17 +3,19 @@ import { Cormorant_Garamond, Manrope } from "next/font/google";
 import { AppThemeBar } from "@/components/ThemeToggle";
 import { ThemeScript } from "@/components/ThemeScript";
 import { CookiePreferences } from "@/components/CookiePreferences";
+import { brandName } from "@/lib/brand";
 import "./globals.css";
 
 const display = Cormorant_Garamond({ subsets: ["latin"], variable: "--font-display", display: "swap" });
 const body = Manrope({ subsets: ["latin"], variable: "--font-body", display: "swap" });
 
 export const metadata: Metadata = {
+  metadataBase: process.env.APP_URL ? new URL(process.env.APP_URL) : undefined,
   title: {
-    default: "Habel Resin Art Gallery | Original Art",
-    template: "%s | Habel Resin Art Gallery",
+    default: `${brandName} | Original Resin Art`,
+    template: `%s | ${brandName}`,
   },
-  applicationName: "Habel Resin Art Gallery",
+  applicationName: brandName,
   description: "Original resin art and contemporary pieces, made with care in Kenya.",
 };
 

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { GalleryIcon, type GalleryIconName } from "@/components/GalleryIcon";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { BrandMark } from "@/components/BrandMark";
 import { CartLink } from "./CartState";
 import { GalleryHomeLink } from "./GalleryHomeLink";
 
@@ -37,11 +38,11 @@ export function SiteHeader() {
   }, []);
   return <header className={`pointer-events-none sticky top-0 z-40 ${pathname === "/" ? "h-0" : "h-20 lg:h-24"}`}>
     <div className="gallery-nav pointer-events-auto absolute inset-x-2 top-3 mx-auto flex max-w-[56.25rem] items-center justify-between gap-1 rounded-full border px-2 py-1 sm:inset-x-5 sm:px-4 lg:top-5 lg:py-[5px] [&_svg]:size-4">
-      <GalleryHomeLink onClick={closeMenu} className="flex min-h-11 min-w-0 items-center gap-2 rounded px-1 sm:shrink-0 sm:px-2" aria-label="Habel Resin Art Gallery home">
-        <span aria-hidden="true" className="hidden size-8 shrink-0 place-items-center rounded-full border border-nav-gold/65 font-serif text-xl text-nav-gold min-[400px]:grid">H</span>
+      <GalleryHomeLink onClick={closeMenu} className="flex min-h-11 min-w-0 items-center gap-1.5 rounded px-1 sm:shrink-0 sm:gap-2 sm:px-2" aria-label="Habel Accessories home">
+        <BrandMark className="size-7 sm:size-8"/>
         <span className="min-w-0">
           <span className="block font-serif text-lg leading-5 font-semibold">Habel</span>
-          <span className="block text-[0.8125rem] leading-4 font-semibold text-nav-gold">Resin Art Gallery</span>
+          <span className="block text-[0.8125rem] leading-4 font-semibold text-nav-gold">Accessories</span>
         </span>
       </GalleryHomeLink>
       <nav className="hidden items-center gap-1 border-x border-white/15 px-4 lg:flex xl:gap-2" aria-label="Main navigation">

@@ -43,8 +43,8 @@ export async function sendAdminInvitation(ownerId: string, email: string) {
   let delivered = false;
   try {
     const delivery = await sendIdentityEmail({
-      to: email, type: NotificationType.OTHER, subject: "Invitation to administer Habel Resin Art Gallery",
-      html: identityEmailTemplate("Join the studio team", "The studio owner has invited you to become an administrator. This personal link expires in 24 hours. You will need a password and an authenticator app. Do not forward this email.", url.toString(), "Review invitation"),
+      to: email, type: NotificationType.OTHER, subject: "Invitation to administer Habel Accessories",
+      ...identityEmailTemplate("Join the studio team", "The studio owner has invited you to become an administrator. This personal link expires in 24 hours. You will need a password and an authenticator app. Do not forward this email.", url.toString(), "Review invitation"),
     });
     delivered = delivery === "sent";
     if (!delivered) throw new IdentityError("INVITATION_NOT_SENT", "The invitation could not be emailed. Check the studio email configuration and try again.", 503);
