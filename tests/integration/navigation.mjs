@@ -92,11 +92,37 @@ export async function checkNavigation({ base, origin, customer, admin }) {
       actor = admin;
       await page.goto(`${base}/admin`);
       const nav = page.getByRole("navigation", { name: "Administration" });
-      for (const link of await nav.getByRole("link").all()) {
+      const adminMenu = page.locator("aside summary");
+      if (mobile) {
+        await page.setViewportSize({ width: 767, height: 568 });
+        assert(await adminMenu.isVisible());
+        assert(!await nav.isVisible());
+        await activate(adminMenu);
+        const mobileLinks = await nav.getByRole("link").allTextContents();
+        await nav.getByRole("link", { name: "Orders", exact: true }).press("Escape");
+        assert(!await nav.isVisible());
+        assert(await adminMenu.evaluate(el => el === document.activeElement));
+        await activate(adminMenu);
+        await page.getByText("Habel Accessories · Kenya", { exact: true }).tap();
+        assert(!await nav.isVisible());
+        await page.setViewportSize({ width: 768, height: 568 });
+        assert(!await adminMenu.isVisible());
+        assert.deepEqual(await nav.getByRole("link").allTextContents(), mobileLinks);
+      }
+      const labels = await nav.getByRole("link").allTextContents();
+      assert(labels.length >= 11);
+      if (mobile) await page.setViewportSize({ width: 320, height: 568 });
+      for (const label of labels) {
+        if (mobile) await activate(adminMenu);
+        const link = nav.getByRole("link", { name: label.trim(), exact: true });
         if (mobile) assert((await link.boundingBox()).height >= 44, await link.textContent());
         await follow(link);
         await page.locator("main h1").waitFor();
         assert(!await page.getByRole("heading", { name: "We couldn’t load this page" }).count());
+        if (mobile) {
+          await nav.waitFor({ state: "hidden" });
+          assert((await adminMenu.innerText()).includes(label.trim()));
+        }
         if (new URL(page.url()).pathname === "/admin/external-sales") {
           if (mobile) {
             await page.getByText("No external sales recorded yet.").waitFor();
@@ -110,8 +136,10 @@ export async function checkNavigation({ base, origin, customer, admin }) {
           for (const width of mobile ? [320, 768] : [1366]) await checkSalesLayout(page, width);
         }
       }
-      assert(await nav.getByRole("link").count() >= 11);
-      if (!mobile) {
+      if (mobile) {
+        await activate(adminMenu);
+        await follow(page.getByRole("link", { name: "View storefront" }));
+      } else {
         const orders = nav.getByRole("link", { name: "Orders", exact: true });
         await orders.focus(); await page.keyboard.press("Enter");
         await page.waitForURL(`${base}/admin/orders`);

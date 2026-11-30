@@ -47,6 +47,8 @@ The [studio logo](docs/Logo.jpeg) is the source for the letterhead and social pr
 
 ## Admin team and authenticator setup
 
+On phones (below 768px), tap **Menu** to see the studio sections. The current section is shown beside the button. Tablets and larger screens keep the sidebar.
+
 The first administrator still uses `npm run admin:bootstrap`. On first sign-in choose **Begin setup**, scan the QR code in a TOTP authenticator (or use the manual key), enter one six-digit code, and save the recovery codes. The QR is rendered in the browser, never by an external QR service. Already-enrolled admins continue using their existing authenticator.
 
 Admin data reads verify the server session, admin role and fresh second factor before querying studio records, including when a page is opened directly. The admin layout redirect is for navigation, not the access-control boundary.

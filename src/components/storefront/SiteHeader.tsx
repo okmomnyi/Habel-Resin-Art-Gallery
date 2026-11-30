@@ -2,7 +2,7 @@
 
 import { NavigationLink } from "@/components/NavigationLink";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useNavigationMenu } from "@/components/useNavigationMenu";
 import { GalleryIcon, type GalleryIconName } from "@/components/GalleryIcon";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { BrandMark } from "@/components/BrandMark";
@@ -20,22 +20,8 @@ const links = [
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const menu = useRef<HTMLDetailsElement>(null);
+  const { menu, closeMenu, onMenuKeyDown } = useNavigationMenu();
   const current = (href: string) => pathname === href ? "page" : href !== "/" && pathname.startsWith(`${href}/`) ? "location" : undefined;
-  function closeMenu() { if (menu.current) menu.current.open = false; }
-  useEffect(() => {
-    function dismissOutside(event: Event) {
-      const details = menu.current;
-      if (details?.open && event.target instanceof Node && !details.contains(event.target)) details.open = false;
-    }
-    // On touch Safari a blur can have no related target before the link receives its click.
-    document.addEventListener("pointerdown", dismissOutside, true);
-    document.addEventListener("focusin", dismissOutside);
-    return () => {
-      document.removeEventListener("pointerdown", dismissOutside, true);
-      document.removeEventListener("focusin", dismissOutside);
-    };
-  }, []);
   return <header className={`pointer-events-none sticky top-0 z-40 has-[details[open]]:z-60 ${pathname === "/" ? "h-0" : "h-20 lg:h-24"}`}>
     <div className="gallery-nav pointer-events-auto absolute inset-x-2 top-3 mx-auto flex max-w-[56.25rem] items-center justify-between gap-1 rounded-full border px-2 py-1 sm:inset-x-5 sm:px-4 lg:top-5 lg:py-[5px] [&_svg]:size-4">
       <GalleryHomeLink onClick={closeMenu} className="flex min-h-11 min-w-0 items-center gap-1.5 rounded px-1 sm:shrink-0 sm:gap-2 sm:px-2" aria-label="Habel Accessories home">
@@ -55,9 +41,7 @@ export function SiteHeader() {
         <NavigationLink href="/account" aria-label="Account" title="Account" aria-current={current("/account")} className="nav-action"><GalleryIcon name="account"/></NavigationLink>
         <div className="hidden min-[440px]:block"><ThemeToggle iconOnly/></div>
         <CartLink current={pathname === "/cart"}/>
-        <details suppressHydrationWarning ref={menu} key={pathname} className="relative lg:hidden" onKeyDown={e => {
-          if (e.key === "Escape" && menu.current?.open) { closeMenu(); menu.current.querySelector("summary")?.focus(); }
-        }}>
+        <details suppressHydrationWarning ref={menu} key={pathname} className="relative lg:hidden" onKeyDown={onMenuKeyDown}>
           <summary className="nav-action list-none [&::-webkit-details-marker]:hidden" aria-label="Navigation menu"><GalleryIcon name="menu"/></summary>
           <nav className="absolute top-full right-0 mt-3 max-h-[70dvh] w-60 overflow-y-auto rounded-2xl border border-white/15 bg-masthead p-3 shadow-lg" aria-label="Mobile navigation">
             {links.map(([label, href, icon]) => <NavigationLink key={href} href={href} aria-current={current(href)} onNavigate={pathname === href ? closeMenu : undefined} className="flex min-h-11 items-center gap-3 rounded-lg px-3 font-semibold hover:bg-white/10 aria-[current]:text-nav-gold"><GalleryIcon name={icon}/>{label}</NavigationLink>)}
