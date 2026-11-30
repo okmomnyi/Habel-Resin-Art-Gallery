@@ -34,7 +34,11 @@ export async function recordExternalSaleInTransaction(tx: Prisma.TransactionClie
     const key = `${line.productId}:${variantId ?? "base"}`;
     if (seen.has(key)) throw new RangeError("Duplicate product lines must be combined");
     seen.add(key);
-    const product = await tx.product.findUnique({ where: { id: line.productId }, select: { id: true, name: true, sku: true, productType: true, stockTrackingEnabled: true, inventory: { where: { variantId: null }, select: { id: true } }, variants: { where: { id: variantId ?? "" }, select: { id: true, sku: true, inventory: { select: { id: true } } } } } });
+    const product = await tx.product.findUnique({ where: { id: line.productId }, select: {
+      id: true, name: true, sku: true, productType: true, stockTrackingEnabled: true,
+      inventory: { where: { variantId: null }, select: { id: true } },
+      variants: { where: { id: { in: variantId ? [variantId] : [] } }, select: { sku: true, inventory: { select: { id: true } } } },
+    } });
     if (!product) throw new Error(`PRODUCT_NOT_FOUND:${line.productId}`);
     if (product.productType !== ProductType.READY_MADE || !product.stockTrackingEnabled) throw new Error(`PRODUCT_NOT_STOCK_TRACKED:${line.productId}`);
     let skuSnapshot = product.sku;

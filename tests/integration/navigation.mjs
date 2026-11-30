@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
 import { chromium, devices, webkit } from "playwright";
 
-export async function checkNavigation({ base, customer, admin }) {
+async function checkSalesLayout(page, width) {
+  const previous = page.viewportSize();
+  await page.setViewportSize({ width, height: previous.height });
+  const entry = page.getByRole("region", { name: "Record a sale" });
+  await entry.getByRole("combobox", { name: /^Product\b/ }).waitFor();
+  const card = await entry.boundingBox();
+  const history = await page.getByRole("region", { name: "Recent sales" }).boundingBox();
+  const escaped = await entry.locator("input, select, textarea, button").evaluateAll(controls => controls.filter(el => {
+    const field = el.getBoundingClientRect(), form = el.form.getBoundingClientRect();
+    return field.left < form.left - 1 || field.right > form.right + 1;
+  }).map(el => el.name || el.textContent));
+  assert.deepEqual(escaped, [], `Controls outside the form at ${width}px`);
+  assert(card.x >= 0 && history.x + history.width <= width + 1, `Cards exceed ${width}px`);
+  if (width >= 1280) assert(Math.abs(card.y - history.y) < 1 && card.x + card.width < history.x);
+  else assert(card.y + card.height <= history.y, "Recent sales should stack below the form");
+  await page.setViewportSize(previous);
+}
+
+export async function checkNavigation({ base, origin, customer, admin }) {
   for (const mobile of [true, false]) {
     const browser = await (mobile ? webkit : chromium).launch();
     const context = await browser.newContext(mobile ? { ...devices["iPhone 13"], viewport: { width: 320, height: 568 } } : { viewport: { width: 1440, height: 900 } });
@@ -15,6 +33,7 @@ export async function checkNavigation({ base, customer, admin }) {
         if (!["document", "fetch"].includes(request.resourceType())) return route.continue();
         // Proxy only local page/data reads: mobile WebKit will not send production Secure cookies over HTTP.
         const headers = await request.allHeaders();
+        if (request.method() === "POST" && url.pathname === "/api/admin/external-sales" && headers.origin === base) headers.origin = origin;
         const response = await route.fetch({ maxRedirects: 0, headers: { ...headers, cookie: [headers.cookie, actor.cookie].filter(Boolean).join("; ") } });
         return route.fulfill({ response });
       });
@@ -78,6 +97,18 @@ export async function checkNavigation({ base, customer, admin }) {
         await follow(link);
         await page.locator("main h1").waitFor();
         assert(!await page.getByRole("heading", { name: "We couldn’t load this page" }).count());
+        if (new URL(page.url()).pathname === "/admin/external-sales") {
+          if (mobile) {
+            await page.getByText("No external sales recorded yet.").waitFor();
+            const entry = page.getByRole("region", { name: "Record a sale" });
+            await entry.getByRole("combobox", { name: /^Product\b/ }).selectOption({ index: 1 });
+            await entry.getByLabel("Actual unit price (KES)", { exact: true }).fill("75.00");
+            await activate(entry.getByRole("button", { name: "Record sale" }));
+            await entry.getByRole("status").filter({ hasText: "saved and stock deducted" }).waitFor();
+          }
+          await page.getByRole("table", { name: "Recent sales" }).getByText("KSh 75.00").waitFor();
+          for (const width of mobile ? [320, 768] : [1366]) await checkSalesLayout(page, width);
+        }
       }
       assert(await nav.getByRole("link").count() >= 11);
       if (!mobile) {

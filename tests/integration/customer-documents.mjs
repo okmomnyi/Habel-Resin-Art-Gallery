@@ -122,7 +122,7 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   assert((await (await get(`/admin/orders/${replacement.id}`, admin)).text()).includes(replacement.orderNumber));
   if (process.argv.includes("--navigation")) {
     const { checkNavigation } = await import("./navigation.mjs");
-    await checkNavigation({ base, customer: winner, admin });
+    await checkNavigation({ base, origin, customer: winner, admin });
   }
   const aged = await client.query("update sessions set second_factor_verified_at=second_factor_verified_at-interval '13 hours' where user_id=$1 and second_factor_verified_at is not null", [admin.id]);
   assert.equal(aged.rowCount, 1);
