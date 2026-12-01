@@ -14,6 +14,23 @@ Cookie settings are available from the first-visit notice or **Privacy → Cooki
 4. Apply database migrations with `npm run db:deploy`.
 5. Start the development server with `npm run dev` and open <http://localhost:3000>.
 
+### Clerk MCP for sign-in development
+
+[Workspace MCP configuration](./.mcp.json) connects VS Code Copilot to [Clerk's hosted MCP server](https://clerk.com/docs/guides/ai/mcp/clerk-mcp-server). It exposes read-only application discovery, configuration and SDK snippet tools. No Clerk API key belongs in this file.
+
+In a Copilot session for this repository, run **Chat: Open Customizations → MCP Servers → clerk**. Start the server and choose **Authenticate** when prompted. In the browser, select only the intended Clerk workspace and review the OAuth permissions; those permissions can be broader than this project's tool list. Verify the connection by asking Copilot to run Clerk's `whoami`.
+
+MCP access is for developers. The storefront uses separate instance keys and does not inherit the MCP connection.
+
+### Customer sign-in: shop passwords, Google and Apple
+
+The password form, verification, password recovery, order ownership and staff MFA stay in the shop. No existing password hashes are imported, replaced or sent to Clerk. The separate **Habel Accessories** Clerk development app has Google and Apple enabled for web sign-in, with Clerk password and email-code sign-in turned off. Do not use the unrelated Propflow app.
+
+1. Apply the [customer social identity migration](./prisma/migrations/20261201040000_customer_social_sign_in/migration.sql) to the intended development database, and regenerate the Prisma client. Existing account IDs and password hashes are unchanged.
+2. From **Habel Accessories → Development → API keys** in the Clerk Dashboard, put the publishable key in `CLERK_PUBLISHABLE_KEY` and the secret key in `CLERK_SECRET_KEY` in your private local environment. Set `APP_URL` to the exact browser origin (including the port) and restart the app. `CLERK_SOCIAL_SIGN_IN_ENABLED` defaults to `true`; sign-in and registration show the social option only when both keys are present. An explicit `false` on the host keeps password-only sign-in. Do not paste the secret key into chat or put it in a `NEXT_PUBLIC_` variable.
+3. Use **Continue with Google or Apple** on sign-in or registration. After confirming the provider, new buyers can create an account. Returning buyers confirm their verified shop email and current password once to link; even a matching email cannot silently grant access. Apple Hide My Email users can choose their original shop account instead of creating another. Subsequent social sign-ins reuse the same account and orders. A social-only buyer can set a shop password using password recovery. Staff accounts cannot use the social flow.
+4. Before release, test each provider in a real browser, including Apple Hide My Email, an existing buyer's order history, ordinary password login, and sign-out. Production needs its own Clerk instance and [Google OAuth credentials](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/google) and [Apple web credentials](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/apple). Do not use development keys in the live shop.
+
 ## Quality checks
 
 - `npm test`

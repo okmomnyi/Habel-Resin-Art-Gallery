@@ -49,16 +49,25 @@ function sessionCookieName(): string {
   return process.env.NODE_ENV === "production" ? SESSION_COOKIE : DEVELOPMENT_SESSION_COOKIE;
 }
 
-export async function createSession(userId: string, options: { limitedAdmin?: boolean } = {}): Promise<void> {
+export function prepareSession(userId: string, method: "password" | "social", limitedAdmin = false) {
   const rawToken = newOpaqueToken();
   const now = new Date();
   const cookieExpiresAt = new Date(now.getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  const expiresAt = options.limitedAdmin
+  const expiresAt = limitedAdmin
     ? new Date(now.getTime() + ADMIN_CHALLENGE_MINUTES * 60 * 1000)
     : cookieExpiresAt;
-  await prisma.session.create({ data: { userId, tokenHash: sha256(rawToken), expiresAt, passwordVerifiedAt: now } });
+  return { rawToken, cookieExpiresAt, data: { userId, tokenHash: sha256(rawToken), expiresAt, passwordVerifiedAt: method === "password" ? now : null } };
+}
+
+export async function setSessionCookie({ rawToken, cookieExpiresAt }: ReturnType<typeof prepareSession>) {
   const jar = await cookies();
   jar.set(sessionCookieName(), rawToken, cookieOptions(cookieExpiresAt));
+}
+
+export async function createSession(userId: string, options: { limitedAdmin?: boolean } = {}): Promise<void> {
+  const session = prepareSession(userId, "password", options.limitedAdmin);
+  await prisma.session.create({ data: session.data });
+  await setSessionCookie(session);
 }
 
 export async function destroySession(): Promise<void> {
@@ -80,6 +89,7 @@ async function getCurrentSessionRecord() {
     if (session) await prisma.session.delete({ where: { id: session.id } });
     return null;
   }
+  if (session.user.role === UserRole.ADMIN && !session.passwordVerifiedAt) return null;
   return session;
 }
 
@@ -172,10 +182,8 @@ export async function loginUser(emailInput: string, password: string): Promise<{
   const user = await prisma.user.findUnique({ where: { email } });
   // Verify a fixed dummy hash path for unknown addresses to reduce timing-based enumeration.
   const dummyHash = `scrypt$32768$8$1$${Buffer.alloc(16).toString("base64url")}$${Buffer.alloc(64).toString("base64url")}`;
-  const verified = user
-    ? await verifyPassword(password, user.passwordHash)
-    : await verifyPassword(password, dummyHash);
-  if (!user || !verified) throw new IdentityError("INVALID_CREDENTIALS", "Email or password is incorrect", 401);
+  const verified = await verifyPassword(password, user?.passwordHash ?? dummyHash);
+  if (!user?.passwordHash || !verified) throw new IdentityError("INVALID_CREDENTIALS", "Email or password is incorrect", 401);
   if (user.role === UserRole.ADMIN) {
     await createSession(user.id, { limitedAdmin: true });
     return { requiresSecondFactor: true, requiresEnrollment: !user.twoFactorEnabled, emailVerified: Boolean(user.emailVerifiedAt) };

@@ -92,7 +92,7 @@ export async function acceptAdminInvitation(input: AcceptInviteInput) {
   const invite = await findInvitation(input.token);
   const user = await prisma.user.findUnique({ where: { email: invite.email }, select: { id: true, role: true, passwordHash: true, emailVerifiedAt: true } });
   if (user?.role === "ADMIN" || (input.account === "new" && user) || (input.account === "existing" && !user)) throw accountChanged();
-  if (user && !await verifyPassword(input.password, user.passwordHash)) {
+  if (user && (!user.passwordHash || !await verifyPassword(input.password, user.passwordHash))) {
     throw new IdentityError("PASSWORD_REQUIRED", "Enter the current password for the invited account.", 403);
   }
   const newAccount = input.account === "new" ? { name: input.name, passwordHash: await hashPassword(input.password) } : null;

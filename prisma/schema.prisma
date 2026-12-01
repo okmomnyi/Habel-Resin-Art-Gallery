@@ -200,7 +200,7 @@ model User {
   name                    String
   email                   String               @unique
   phone                   String?
-  passwordHash            String               @map("password_hash")
+  passwordHash            String?              @map("password_hash")
   role                    UserRole             @default(CUSTOMER)
   emailVerifiedAt         DateTime?            @map("email_verified_at")
   twoFactorEnabled        Boolean              @default(false) @map("two_factor_enabled")
@@ -209,6 +209,7 @@ model User {
   updatedAt               DateTime             @updatedAt @map("updated_at")
   addresses               Address[]
   sessions                Session[]
+  socialIdentities        SocialIdentity[]
   inventoryMovements      InventoryMovement[]
   orders                  Order[]
   cart                    Cart?
@@ -246,6 +247,32 @@ model Session {
 
   @@index([userId, expiresAt])
   @@map("sessions")
+}
+
+model SocialIdentity {
+  issuer    String
+  subject   String
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([issuer, subject])
+  @@index([userId])
+  @@map("social_identities")
+}
+
+model SocialSignInTicket {
+  tokenHash   String   @id @map("token_hash")
+  sessionHash String   @unique @map("session_hash")
+  issuer      String
+  subject     String
+  email       String
+  name        String
+  expiresAt   DateTime @map("expires_at")
+  consumedAt  DateTime? @map("consumed_at")
+
+  @@index([expiresAt])
+  @@map("social_sign_in_tickets")
 }
 
 model VerificationToken {

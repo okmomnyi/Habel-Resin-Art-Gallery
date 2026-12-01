@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -47,8 +47,11 @@ try {
   }
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
+  const socialKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const env = {
     ...process.env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", APP_URL: "https://shop.example.invalid", DATABASE_URL: database, CRON_SECRET: secret, AUTH_SECRET: secret,
+    CLERK_SOCIAL_SIGN_IN_ENABLED: "true", CLERK_PUBLISHABLE_KEY: `pk_test_${Buffer.from("clerk.example.invalid$").toString("base64")}`,
+    CLERK_SECRET_KEY: `sk_test_${secret}`, TEST_CLERK_JWK: JSON.stringify({ ...socialKeys.publicKey.export({ format: "jwk" }), kid: "fixture", alg: "RS256", use: "sig" }),
     MPESA_ENVIRONMENT: "sandbox", MPESA_CONSUMER_KEY: "fixture", MPESA_CONSUMER_SECRET: "fixture", MPESA_PASSKEY: "fixture",
     MPESA_SHORTCODE: "174379", MPESA_PARTY_B: "", MPESA_CALLBACK_URL: "https://shop.example.invalid/api/payments/webhooks/mpesa", MPESA_TRANSACTION_TYPE: "CustomerPayBillOnline",
     TEST_COMMERCE_DIR: temp, R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: secret, R2_BUCKET_NAME: "fixture",
@@ -249,6 +252,8 @@ try {
   }
   console.log("Daraja KES 5 fixtures passed: exact payment and receipt, no callback, missing amount, KES 4 underpayment, query conflict, cancellation and verification retry. No handset contacted.");
   const { rehearseRecovery } = await import("./recovery.mjs");
+  const { checkSocialSignIn } = await import("./social-sign-in.mjs");
+  await checkSocialSignIn({ base, origin: env.APP_URL, client, expect, post, secret, temp, privateKey: socialKeys.privateKey, buyer: loser, order: replacement });
   await rehearseRecovery({ client, dbPort, secret, env, temp, port: await freePort(), next, order: replacement, owner: loser });
   console.log("Checkout holds passed: last-unit race, partial stock, cart limits, ten-minute expiry, replays, in-flight expiry, late refund review, timely settlement, cancellation and stock-read cleanup. No external payments.");
 } finally {

@@ -24,7 +24,7 @@ export async function rehearseRecovery({ client, dbPort, secret, env, temp, port
   try {
     assert.equal((await restored.query("select id from notification_logs where order_id=$1 and notification_type='PAYMENT_CONFIRMATION'", [order.id])).rows[0].id, id);
     await restored.query("update newsletter_subscriptions set legacy_lists_pending=true,sync_due_at=(now() at time zone 'UTC') where email='legacy@example.invalid'");
-    const config = { ...env, DATABASE_URL: database.href, TEST_COMMERCE_DIR: dir, BREVO_LEGACY_NEWSLETTER_LIST_IDS: "", BREVO_NEWSLETTER_LIST_ID: "" };
+    const config = { ...env, CLERK_SOCIAL_SIGN_IN_ENABLED: "false", DATABASE_URL: database.href, TEST_COMMERCE_DIR: dir, BREVO_LEGACY_NEWSLETTER_LIST_IDS: "", BREVO_NEWSLETTER_LIST_ID: "" };
     app = spawn(process.execPath, ["--import", new URL("./commerce-fixture.mjs", import.meta.url).href, next, "start", "-H", "127.0.0.1", "-p", String(port)], { env: config, stdio: "inherit" });
     stopped = once(app, "exit");
     const base = `http://127.0.0.1:${port}`;
@@ -37,6 +37,8 @@ export async function rehearseRecovery({ client, dbPort, secret, env, temp, port
     const result = await fetch(`${base}/api/account/orders/${order.id}/receipt`, { headers: { cookie: owner.cookie } });
     assert.equal(result.status, 200); assert.equal(result.headers.get("content-type"), "application/pdf");
     const bytes = Buffer.from(await result.arrayBuffer());
+    const login = await (await fetch(base + "/auth/login")).text();
+    assert(login.includes('name="password"') && !login.includes("Continue with Google or Apple"), "Password sign-in works independently with Clerk disabled");
     const mails = (await readFile(join(temp, "mail.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
     const sent = mails.find(m => m.subject === `Payment receipt · ${order.orderNumber}`);
     assert.deepEqual(bytes, Buffer.from(sent.attachment[0].content, "base64"));

@@ -16,7 +16,7 @@ const config: Record<Mode, { title: string; description: string; endpoint: strin
   reset: { title: "Choose a new password", description: "Use at least 12 characters.", endpoint: "/api/auth/password/reset", button: "Update password" },
 };
 
-export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
+export function AuthCard({ mode, token = "", socialHref }: { mode: Mode; token?: string; socialHref?: string }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -82,6 +82,8 @@ export function AuthCard({ mode, token = "" }: { mode: Mode; token?: string }) {
       <p className="gallery-kicker">Habel Accessories · Customer account</p>
       <h1 className="mt-4 font-serif text-4xl font-semibold">{current.title}</h1>
       <p className="mt-3 leading-7 text-gallery-copy">{current.description}</p>
+      {socialHref && <div className="mt-6"><Link href={socialHref} prefetch={false} className="gallery-button-outline w-full">Continue with Google or Apple</Link>
+        <p className="mt-4 text-sm text-muted">Or use your existing shop email and password below.</p></div>}
       {mode === "register" && registrationOutcome ? <div role="status" className="mt-8 space-y-5 border border-border bg-ivory p-5">
         <p className="leading-7 text-gallery-copy">{message}</p>
         <div className="flex flex-wrap gap-4 text-sm font-semibold">

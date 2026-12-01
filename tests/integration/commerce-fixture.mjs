@@ -30,6 +30,15 @@ S3Client.prototype.send = async function (command) {
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input.url ?? input);
+  if (url.hostname === "api.clerk.com") {
+    const headers = new Headers(init?.headers ?? input.headers);
+    if (headers.get("authorization") !== `Bearer ${process.env.CLERK_SECRET_KEY}` || !process.env.TEST_CLERK_JWK) throw new Error("Missing test Clerk credentials");
+    if (url.pathname === "/v1/jwks") return Response.json({ keys: [JSON.parse(process.env.TEST_CLERK_JWK)] });
+    const resource = /^\/v1\/(users|sessions)\/((?:user|sess)_fixture[a-z0-9]+)$/.exec(url.pathname);
+    if (!resource) throw new Error("Unexpected Clerk fixture operation");
+    const data = JSON.parse(await fs.readFile(join(dir, `${resource[2]}.json`), "utf8"));
+    return Response.json(data);
+  }
   if (url.hostname === "api.brevo.com") {
     const body = init?.body ? await new Response(init.body).json() : await input.clone().json();
     if (url.pathname.startsWith("/v3/contacts")) {
