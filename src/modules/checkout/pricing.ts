@@ -18,7 +18,8 @@ export function allocateAmount(total: bigint, weights: readonly bigint[]): bigin
   if (denominator === 0n) return weights.map((_, index) => index === 0 ? total : 0n);
   const shares = weights.map((weight) => (total * weight) / denominator);
   let remainder = total - shares.reduce((sum, share) => sum + share, 0n);
-  for (let index = 0; remainder > 0n; index = (index + 1) % shares.length) {
+  for (let index = 0; remainder > 0n; index++) {
+    if (weights[index] === 0n) continue;
     shares[index] += 1n;
     remainder -= 1n;
   }
@@ -34,10 +35,22 @@ export function calculateCheckoutTotals(input: {
   pricesInclusive: boolean;
 }): { taxableAmount: bigint; taxAmount: bigint; total: bigint } {
   if (input.subtotal < 0n || input.discount < 0n || input.discount > input.subtotal || input.shipping < 0n) throw new RangeError("Invalid checkout amounts");
-  const taxableAmount = input.subtotal - input.discount + input.shipping;
-  const taxAmount = input.vatRegistered ? calculateVat(taxableAmount, input.vatRateBasisPoints, input.pricesInclusive) : 0n;
-  const total = input.pricesInclusive || !input.vatRegistered ? taxableAmount : taxableAmount + taxAmount;
+  const netPrice = input.subtotal - input.discount + input.shipping;
+  const taxAmount = input.vatRegistered ? calculateVat(netPrice, input.vatRateBasisPoints, input.pricesInclusive) : 0n;
+  const taxableAmount = input.pricesInclusive ? netPrice - taxAmount : netPrice;
+  const total = taxableAmount + taxAmount;
   return { taxableAmount, taxAmount, total };
+}
+
+export class UnpayableTotalError extends Error {
+  readonly code = "UNPAYABLE_TOTAL";
+  constructor(total: bigint) {
+    super(`The total is KSh ${formatKes(total)}. M-Pesa needs a positive whole-shilling total. Change the cart or coupon, or ask the studio to revise the quotation. No order has been placed.`);
+  }
+}
+
+export function requirePayableTotal(total: bigint) {
+  if (total < 100n || total % 100n !== 0n) throw new UnpayableTotalError(total);
 }
 
 export function decimalPercentageToBasisPoints(value: { toFixed: (digits?: number) => string }): number {

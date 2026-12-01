@@ -69,6 +69,21 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   const setup=await expect(post("/api/auth/admin/mfa/setup",{},admin),200);
   await expect(post("/api/auth/admin/mfa/confirm",{code:totpCodeForCounter(setup.secret,BigInt(Math.floor(Date.now()/30000)))},admin),200);
   assert.equal((await get(img.file_url,admin)).status,200);
+  const patch = (path, body, actor = admin) => fetch(base + path, { method: "PATCH", headers: { origin, cookie: actor.cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const staffNote = "Fixture internal handling note";
+  await expect(patch(`/api/admin/orders/${replacement.id}`, { status: "PROCESSING", note: staffNote }), 200);
+  assert((await (await get(`/admin/orders/${replacement.id}`, admin)).text()).includes(staffNote));
+  assert(!(await (await get(`/account/orders/${replacement.orderNumber}`, loser)).text()).includes(staffNote));
+  const late = await one("select r.id from refunds r join payments p on p.id=r.payment_id where p.order_id=$1 and r.status='PENDING'", [order.id]);
+  const closeLate = `/api/admin/orders/${order.id}/refunds/${late.id}`;
+  const lateBody = { refundReference: "MOCK-LATE-0001", refundSentConfirmed: true };
+  await expect(post(closeLate, lateBody, loser), 403);
+  await expect(post(closeLate, { ...lateBody, refundSentConfirmed: false }, admin), 400);
+  await Promise.all([expect(post(closeLate, lateBody, admin), 200), expect(post(closeLate, lateBody, admin), 200)]);
+  assert.equal((await one("select status, provider_reference from refunds where id=$1", [late.id])).provider_reference, lateBody.refundReference);
+  assert.equal((await one("select payment_status from orders where id=$1", [order.id])).payment_status, "REFUNDED");
+  await expect(post(closeLate, { ...lateBody, refundReference: "DIFFERENT-REF" }, admin), 409);
+  assert((await (await get(`/account/orders/payment-return?orderId=${order.id}`, winner)).text()).includes("Payment refunded"));
   const change = (data,actor)=>fetch(`${base}/api/admin/custom-requests/${commission.id}`,{method:"PATCH",headers:{origin,cookie:actor.cookie,"content-type":"application/json"},body:JSON.stringify(data)});
   await expect(change({status:"DECLINED"},admin),400); await expect(change({status:"DECLINED",note:"Fixture reason"},loser),403);
   const quote = await expect(post(`/api/admin/custom-requests/${commission.id}/quotations`, {
@@ -85,13 +100,34 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   assert.equal(declined.length,1);assert.equal(declined[0].to[0].email,(await one("select email from users where id=$1",[loser.id])).email);
 
   const custom = await expect(post("/api/custom-requests", fields, winner), 201);
-  const offer = await expect(post(`/api/admin/custom-requests/${custom.id}/quotations`, {
+  const quotePath = `/api/admin/custom-requests/${custom.id}/quotations`, scope = {
     description: "Pressed flowers in a wall panel", amount: "110.00", deliveryAmount: "20.00", preparationDays: 3,
     deliveryTerms: "Delivery to the agreed address", expiresAt: new Date(Date.now() + 86400000).toISOString(),
-  }, admin), 201);
+  };
+  await writeFile(join(temp, "mail-offline"), "");
+  const oldOffer = await expect(post(quotePath, { ...scope, amount: "50.00" }, admin), 201);
+  const offer = await expect(post(quotePath, scope, admin), 201);
+  assert.equal(offer.emailDelivery, "queued");
+  await expect(post(quotePath, { ...scope, amount: "50.50" }, admin), 400);
+  assert.equal((await one("select status from quotations where id=$1", [oldOffer.id])).status, "CANCELLED");
+  await expect(post(`/api/quotations/${oldOffer.id}/respond`, { decision: "ACCEPT" }, winner), 409);
+  await expect(post(`/api/quotations/${oldOffer.id}/respond`, { decision: "DECLINE" }, winner), 409);
+  await rm(join(temp, "mail-offline"));
+  await client.query("update notification_logs set next_attempt_at=timestamp '2000-01-01' where idempotency_key in ($1,$2)", [`quote:${offer.id}`, `quote:${oldOffer.id}`]);
+  await expect(cron(), 200);
+  assert.equal((await one("select status from notification_logs where idempotency_key=$1", [`quote:${oldOffer.id}`])).status, "CANCELLED");
+  assert.equal((await mails()).filter(m => m.subject.includes(custom.trackingNumber) && m.subject.includes("quotation")).length, 1);
   const invoices = async () => (await mails()).filter(m => m.subject.startsWith("Custom artwork invoice"));
   assert.equal((await invoices()).length, 0);
   await client.query("update addresses set is_default=true where id=$1", [winner.addressId]);
+  const ownQuotes = (await expect(get("/api/account/custom-requests", winner), 200)).find(r => r.id === custom.id).quotations;
+  assert(ownQuotes.length > 0 && ownQuotes.every(q => !("createdById" in q)));
+  const temporaryTax = await one("insert into tax_configurations(id,vat_registered,vat_rate,price_inclusive,effective_from) values(gen_random_uuid(),true,1,false,timestamp '2000-01-01') returning id");
+  const unpayable = await expect(post(`/api/quotations/${offer.id}/respond`, { decision: "ACCEPT" }, winner), 400);
+  assert.equal(unpayable.code, "UNPAYABLE_TOTAL"); assert(unpayable.message.includes("131.30"));
+  assert.equal((await one("select count(*)::int as n from orders where quotation_id=$1", [offer.id])).n, 0);
+  assert.equal((await one("select status from quotations where id=$1", [offer.id])).status, "SENT");
+  await client.query("delete from tax_configurations where id=$1", [temporaryTax.id]);
   const accept = () => expect(post(`/api/quotations/${offer.id}/respond`, { decision: "ACCEPT" }, winner), 200);
   const accepted = await accept(); assert.equal(accepted.totalAmount, "130.00");
   assert.equal((await accept()).orderId, accepted.orderId);
@@ -116,6 +152,20 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   assert.match(returned.trackingNumber,/^RET-\d+$/);
   const evidence=await one("select file_url from return_attachments where return_request_id=$1",[returned.id]);
   assert.equal((await get(evidence.file_url,admin)).status,200);assert.equal((await get(evidence.file_url,winner)).status,404);
+  const otherCase = await expect(post(returnsPath, { ...report, description: "A second issue with this same test order." }, loser), 201);
+  const cases = [returned, otherCase].map(r => `/api/admin/returns/${r.id}`);
+  await Promise.all(cases.map(path => expect(patch(path, { status: "APPROVED" }), 200)));
+  const partial = i => ({ status: "REFUND_RECORDED", refundAmount: "3.00", refundReference: `MOCK-PART-${i}`, refundSentConfirmed: true });
+  const results = await Promise.all(cases.map((path, i) => patch(path, partial(i))));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const first = results.findIndex(r => r.ok), second = 1 - first;
+  assert((await (await get(`/account/orders/payment-return?orderId=${replacement.id}`, loser)).text()).includes("Payment partially refunded"));
+  await expect(patch(cases[first], partial(first)), 200);
+  await expect(patch(cases[first], { ...partial(first), refundAmount: "2.00" }), 409);
+  await expect(patch(cases[second], { ...partial(first), refundAmount: "2.00" }), 409);
+  await expect(patch(cases[second], { ...partial(second), refundAmount: "2.00" }), 200);
+  assert.equal((await one("select sum(r.amount)::text as paid_back from refunds r join payments p on r.payment_id=p.id where p.order_id=$1", [replacement.id])).paid_back, "5.00");
+  assert.equal((await one("select payment_status from orders where id=$1", [replacement.id])).payment_status, "REFUNDED");
   assert.equal((await expect(get(`/api/admin/orders/${replacement.id}`, admin), 200)).id, replacement.id);
   assert((await expect(get("/api/admin/custom-requests", admin), 200)).some(r => r.trackingNumber === commission.trackingNumber));
   assert((await expect(get("/api/admin/returns", admin), 200)).some(r => r.trackingNumber === returned.trackingNumber));
@@ -126,8 +176,9 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   }
   const aged = await client.query("update sessions set second_factor_verified_at=second_factor_verified_at-interval '13 hours' where user_id=$1 and second_factor_verified_at is not null", [admin.id]);
   assert.equal(aged.rowCount, 1);
+  await expect(post(closeLate, lateBody, admin), 403);
   assert.equal((await get(invoicePath, admin)).status, 403);
   await checkDenied(admin, 403);
   assert((await readdir(temp)).some(n=>n.endsWith(".bin")));
-  console.log("Customer documents passed: archived PDF equals emailed copy, replay and late-charge handling, private image processing, return ownership, commission references, retry and rejection email.");
+  console.log("Customer documents passed: private staff notes, quote replacement and email retries, blocked unpayable acceptance, receipt/invoice archives, photos, and concurrent/replayed manual refunds.");
 }

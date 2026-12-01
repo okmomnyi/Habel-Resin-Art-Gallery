@@ -1,5 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
+import sharp from "sharp";
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { IntegrationNotConfiguredError } from "../payments/contracts.ts";
 
@@ -51,14 +52,18 @@ export function prepareProductImageUpload(productId: string, contentType: string
 export async function uploadProductImage(productId: string, storageKey: string, contentType: string, bytes: Uint8Array) {
   if (!Object.hasOwn(MIME_TO_EXTENSION, contentType)) throw new Error("IMAGE_UPLOAD_TYPE_INVALID");
   validateProductImageObject(productId, storageKey, bytes.byteLength, contentType, bytes);
+  let photo: Buffer;
+  try {
+    const format = contentType === "image/jpeg" ? "jpeg" : MIME_TO_EXTENSION[contentType as ImageMimeType];
+    const pipeline = sharp(bytes, { limitInputPixels: 32_000_000, failOn: "warning" }).rotate().resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true });
+    photo = await (format === "avif" ? pipeline.avif() : format === "webp" ? pipeline.webp() : format === "png" ? pipeline.png() : pipeline.jpeg()).toBuffer();
+  } catch { throw new Error("IMAGE_UPLOAD_DECODE_FAILED"); }
+  validateProductImageObject(productId, storageKey, photo.length, contentType, photo);
   const { bucket } = config();
-  await client().send(new PutObjectCommand({
-    Bucket: bucket,
-    Key: storageKey,
-    Body: bytes,
-    ContentType: contentType,
-    CacheControl: "public, max-age=31536000, immutable",
-  }));
+  const s3 = client();
+  try {
+    await s3.send(new PutObjectCommand({ Bucket: bucket, Key: storageKey, Body: photo, ContentType: contentType, CacheControl: "public, max-age=31536000, immutable", IfNoneMatch: "*" }));
+  } finally { s3.destroy(); }
 }
 
 export function detectImageMime(bytes: Uint8Array): ImageMimeType | null {
@@ -84,18 +89,24 @@ export function validateProductImageObject(productId: string, storageKey: string
 }
 
 export async function verifyProductImageUpload(productId: string, storageKey: string) {
+  if (!/^[\da-f-]{36}$/i.test(productId) || !new RegExp(`^products/${productId}/[a-f0-9]{32}\\.(avif|jpg|png|webp)$`).test(storageKey)) throw new Error("IMAGE_UPLOAD_KEY_INVALID");
   const { bucket } = config();
   const s3 = client();
-  const head = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: storageKey }));
-  const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: storageKey }));
-  const bytes = await object.Body?.transformToByteArray();
-  if (!bytes || !head.ContentLength || !head.ContentType) throw new Error("IMAGE_UPLOAD_CONTENT_INVALID");
-  validateProductImageObject(productId, storageKey, head.ContentLength, head.ContentType, bytes);
-  return imagePublicUrl(storageKey);
+  try {
+    const head = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: storageKey }));
+    if (!head.ContentLength || head.ContentLength > MAX_IMAGE_BYTES || !head.ContentType) throw new Error("IMAGE_UPLOAD_CONTENT_INVALID");
+    const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: storageKey, IfMatch: head.ETag }));
+    const bytes = await object.Body?.transformToByteArray();
+    if (!bytes) throw new Error("IMAGE_UPLOAD_CONTENT_INVALID");
+    validateProductImageObject(productId, storageKey, head.ContentLength, head.ContentType, bytes);
+    return imagePublicUrl(storageKey);
+  } finally { s3.destroy(); }
 }
 
 export async function deleteR2Image(storageKey: string) {
   if (!/^products\/[a-f0-9-]{36}\/[a-f0-9]{32}\.(avif|jpg|png|webp)$/.test(storageKey)) throw new Error("IMAGE_STORAGE_KEY_INVALID");
   const { bucket } = config();
-  await client().send(new DeleteObjectCommand({ Bucket: bucket, Key: storageKey }));
+  const s3 = client();
+  try { await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: storageKey })); }
+  finally { s3.destroy(); }
 }

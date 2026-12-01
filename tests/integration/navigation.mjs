@@ -1,5 +1,40 @@
 import assert from "node:assert/strict";
 import { chromium, devices, webkit } from "playwright";
+import sharp from "sharp";
+
+async function checkOwnerGallery(page, base) {
+  await page.goto(base + "/admin/products");
+  const create = page.locator("form").filter({ has: page.getByRole("button", { name: "Save and add photos" }) });
+  const slug = "fixture-owner-gallery";
+  for (const [name, value] of Object.entries({ name: "Fixture gallery", slug, sku: "FIXTURE-GALLERY", description: "Artwork for the gallery test.", price: "50" })) {
+    await create.locator(`[name="${name}"]`).fill(value);
+  }
+  await create.locator('[name="productType"]').selectOption("READY_MADE");
+  await create.locator('[name="isPublished"]').check();
+  await create.getByRole("button", { name: "Save and add photos" }).click();
+  await page.waitForURL(/\/admin\/products\/[\w-]+#photos$/);
+  const gallery = page.locator("#photos");
+  const buffer = await sharp({ create: { width: 120, height: 80, channels: 3, background: "blue" } }).png().toBuffer();
+  await gallery.locator('input[type="file"]').setInputFiles(["front.png", "side.png"].map(name => ({ name, buffer, mimeType: "image/png" })));
+  await gallery.getByLabel("Description for front.png").fill("Front of the fixture artwork");
+  await gallery.getByLabel("Description for side.png").fill("Side of the fixture artwork");
+  await gallery.getByRole("button", { name: "Upload selected photos" }).click();
+  await gallery.getByText("2 photos saved.", { exact: true }).waitFor();
+  const side = gallery.locator("figure").filter({ hasText: "Side of the fixture artwork" });
+  await side.getByRole("button", { name: "Make cover" }).click();
+  await side.getByText("Cover photo", { exact: true }).waitFor();
+  await gallery.locator("summary").click();
+  await gallery.getByLabel("Image URL").fill("https://media.example.invalid/site/mounted.jpg");
+  await gallery.getByLabel("Image description", { exact: true }).fill("The artwork mounted on the wall");
+  await gallery.getByRole("button", { name: "Add image link" }).click();
+  await gallery.getByText("Hosted image linked.", { exact: true }).waitFor();
+  await gallery.locator("figure").filter({ hasText: "Front of the fixture artwork" }).getByRole("button", { name: "Remove" }).click();
+  await gallery.getByText("Photo removed.", { exact: true }).waitFor();
+  assert.equal(await gallery.locator("figure").count(), 2);
+  await page.goto(`${base}/shop/${slug}`);
+  assert.equal(await page.locator("main section").first().locator("img").first().getAttribute("alt"), "Side of the fixture artwork");
+  assert.equal(await page.getByAltText("The artwork mounted on the wall").count(), 1);
+}
 
 async function checkSalesLayout(page, width) {
   const previous = page.viewportSize();
@@ -33,7 +68,7 @@ export async function checkNavigation({ base, origin, customer, admin }) {
         if (!["document", "fetch"].includes(request.resourceType())) return route.continue();
         // Proxy only local page/data reads: mobile WebKit will not send production Secure cookies over HTTP.
         const headers = await request.allHeaders();
-        if (request.method() === "POST" && url.pathname === "/api/admin/external-sales" && headers.origin === base) headers.origin = origin;
+        if (["POST", "PATCH", "DELETE"].includes(request.method()) && url.pathname.startsWith("/api/admin/") && headers.origin === base) headers.origin = origin;
         const response = await route.fetch({ maxRedirects: 0, headers: { ...headers, cookie: [headers.cookie, actor.cookie].filter(Boolean).join("; ") } });
         return route.fulfill({ response });
       });
@@ -143,6 +178,7 @@ export async function checkNavigation({ base, origin, customer, admin }) {
         const orders = nav.getByRole("link", { name: "Orders", exact: true });
         await orders.focus(); await page.keyboard.press("Enter");
         await page.waitForURL(`${base}/admin/orders`);
+        await checkOwnerGallery(page, base);
       }
       console.log(`One-activation navigation passed: ${mobile ? "iPhone-sized WebKit touch" : "desktop Chromium mouse and keyboard"}, storefront, account sections and MFA-protected administration.`);
     } finally {

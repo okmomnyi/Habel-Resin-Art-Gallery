@@ -1,0 +1,26 @@
+[Unit]
+Description=Run Habel Accessories order expiry, payment verification and mail retries
+Wants=network-online.target
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+LoadCredential=authorization:/etc/habel-resin-art-gallery/cron-authorization.header
+RuntimeDirectory=habel-shop-maintenance
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+TimeoutStartSec=120s
+ExecStart=/usr/bin/curl --disable --silent --show-error --fail --location --max-redirs 0 \
+    --noproxy '*' --proto '=https' --resolve habelarts.kelvinmomanyi.me:443:127.0.0.1 \
+    --connect-timeout 5 --max-time 110 --max-filesize 16384 --request POST \
+    --header @%d/authorization --output %t/habel-shop-maintenance/result.json \
+    --write-out 'maintenance_http=%%{http_code}' https://habelarts.kelvinmomanyi.me/api/cron/expire-orders
+ExecStart=/usr/bin/jq -ces 'if length == 1 and (.[0].data | [.checked,.expired,.payments.checked,.mail.checked,.mail.sent] | all(type == "number" and . >= 0 and . == floor)) then (.[0].data | {ordersChecked:.checked,ordersExpired:.expired,paymentsChecked:.payments.checked,mailChecked:.mail.checked,mailSent:.mail.sent}) else error("Invalid maintenance response") end' %t/habel-shop-maintenance/result.json

@@ -7,7 +7,8 @@ export function ReturnReview({ returnId, status }: { returnId: string; status: s
     { name: "status", label: "Next status", type: "select", required: true, options: statuses.map((value) => ({ value, label: value.replaceAll("_", " ") })) },
     { name: "decision", label: "Decision or customer update", type: "textarea" },
     { name: "refundAmount", label: "Manual refund amount (KES)" },
-    { name: "resolution", label: "Resolution / manual refund reference", type: "textarea" },
+    { name: "resolution", label: "Resolution shown to customer", type: "textarea" },
+    { name: "refundReference", label: "M-Pesa refund transaction reference (refunds only)" },
     { name: "refundSentConfirmed", label: "I confirm this refund was sent outside the platform", type: "checkbox" },
   ]}/><p className="mt-3 text-xs leading-5 text-muted">“Refund recorded” stores a manual reference only. No payment provider refund is executed or marked successful by this workflow.</p></div>;
 }

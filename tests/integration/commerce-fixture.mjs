@@ -6,9 +6,14 @@ const dir = process.env.TEST_COMMERCE_DIR;
 if (!dir) throw new Error("Missing isolated commerce fixture directory");
 S3Client.prototype.send = async function (command) {
   const { Key: key, Bucket: bucket, Body: body } = command.input;
-  if (bucket !== "fixture" || !/^customer\/v1\/[\da-f-]{36}\.bin$/.test(key)) throw new Error("Unexpected bucket or key");
+  if (bucket !== "fixture" || !/^(?:customer\/v1\/[\da-f-]{36}\.bin|products\/[\da-f-]{36}\/[\da-f]{32}\.(?:png|jpg|webp|avif))$/.test(key)) throw new Error("Unexpected bucket or key");
   const path = join(dir, key.split("/").pop());
   const missing = () => new S3ServiceException({ name: "NoSuchKey", $fault: "client", $metadata: { httpStatusCode: 404 } });
+  if (command.constructor.name === "HeadObjectCommand") {
+    const stat = await fs.stat(path);
+    const ext = path.split(".").pop();
+    return { ContentLength: stat.size, ContentType: `image/${ext === "jpg" ? "jpeg" : ext}` };
+  }
   if (command.constructor.name === "GetObjectCommand") {
     let bytes;
     try { bytes = await fs.readFile(path); } catch (e) { if (e.code === "ENOENT") throw missing(); throw e; }

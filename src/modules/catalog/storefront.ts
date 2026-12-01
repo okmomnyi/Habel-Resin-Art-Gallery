@@ -24,7 +24,7 @@ function toStoreProduct(product: {
     id: product.id,
     slug: product.slug,
     name: product.name,
-    price: `KSh ${Number(product.price.toFixed(2)).toLocaleString("en-KE", { maximumFractionDigits: 0 })}`,
+    price: `KSh ${Number(product.price.toFixed(2)).toLocaleString("en-KE", { maximumFractionDigits: 2 })}`,
     productType: madeToOrder ? "MADE_TO_ORDER" : "READY_MADE",
     category: product.category?.name ?? null,
     imageUrl: image?.imageUrl ?? null,

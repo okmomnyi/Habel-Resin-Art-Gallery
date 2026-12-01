@@ -107,7 +107,7 @@ async function Orders({ userId }: { userId: string }) {
 }
 
 async function Commissions({ userId, tracking }: { userId: string; tracking: string }) {
-  const requests = await prisma.customRequest.findMany({ where: { userId, ...(tracking ? { trackingNumber: tracking } : {}) }, orderBy: { createdAt: "desc" }, include: { attachments: { select: { id: true } }, quotations: { orderBy: { createdAt: "desc" }, include: { order: { select: { id: true, orderNumber: true } } } } } });
+  const requests = await prisma.customRequest.findMany({ where: { userId, ...(tracking ? { trackingNumber: tracking } : {}) }, orderBy: { createdAt: "desc" }, include: { attachments: { select: { id: true } }, quotations: { where: { status: { not: "DRAFT" } }, omit: { createdById: true }, orderBy: { createdAt: "desc" }, include: { order: { select: { id: true, orderNumber: true } } } } } });
   return <>
     <form method="get" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="commissions"/>
       <label className="text-sm">Tracking number<input name="tracking" defaultValue={tracking} maxLength={40} placeholder="ART-…" className="mt-1 block h-11 border border-border bg-surface px-3"/></label><button className="gallery-button">Find request</button>

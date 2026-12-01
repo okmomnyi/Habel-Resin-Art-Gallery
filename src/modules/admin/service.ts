@@ -1,21 +1,21 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
-import { DiscountType, NotificationType, OrderStatus, PaymentStatus, Prisma, ProductType, QuotationStatus, ReturnReason, ReturnStatus } from "@/generated/prisma";
+import { DiscountType, OrderStatus, PaymentStatus, Prisma, ProductType, QuotationStatus, ReturnReason, ReturnStatus } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { adjustInventoryInTransaction, releaseStockInTransaction, type StockLine } from "@/modules/inventory/service";
 import { transitionOrder } from "@/modules/orders/state";
 import { recordExternalSale } from "@/modules/external-sales/service";
 import { recordManualShipmentInTransaction } from "@/modules/shipping/service";
-import { sendIdentityEmail } from "@/modules/identity/notifications";
-import { studioLetter } from "@/modules/communications/letter";
 import { formatKes, parseKes } from "@/modules/orders/money";
-import { calculateCheckoutTotals, decimalPercentageToBasisPoints } from "@/modules/checkout/pricing";
+import { calculateCheckoutTotals, decimalPercentageToBasisPoints, requirePayableTotal } from "@/modules/checkout/pricing";
 import { calculateVat } from "@/modules/orders/money";
 import { getPendingOrderExpiry } from "@/modules/orders/reservation";
 import { attemptCommerceMail, queueCommerceMail } from "@/modules/communications/commerce-mail";
 import { withPhotos } from "@/modules/storage/customer-submission";
 import { requireAdminActor } from "./auth";
+import { lockOrder } from "@/modules/payments/service";
+import { recordManualRefund } from "@/modules/payments/refunds";
 
 export async function listAdminCoupons() {
   await requireAdminActor();
@@ -204,7 +204,7 @@ export async function listAdminOrders(query?: string, status?: OrderStatus) {
 
 export async function getAdminOrder(id: string) {
   await requireAdminActor();
-  return prisma.order.findUnique({ where: { id }, include: { user: { select: { name: true, email: true, phone: true } }, quotation: { select: { customRequest: { select: { trackingNumber: true } } } }, notifications: { where: { provider: "commerce-brevo", notificationType: "PAYMENT_CONFIRMATION" }, select: { id: true }, take: 1 }, address: true, items: true, payments: { orderBy: { createdAt: "desc" } }, shipments: { orderBy: { createdAt: "desc" } }, statusHistory: { orderBy: { createdAt: "desc" } } } });
+  return prisma.order.findUnique({ where: { id }, include: { user: { select: { name: true, email: true, phone: true } }, quotation: { select: { customRequest: { select: { trackingNumber: true } } } }, notifications: { where: { provider: "commerce-brevo", notificationType: "PAYMENT_CONFIRMATION" }, select: { id: true }, take: 1 }, address: true, items: true, payments: { orderBy: { createdAt: "desc" }, include: { refunds: { orderBy: { createdAt: "asc" } } } }, shipments: { orderBy: { createdAt: "desc" } }, statusHistory: { orderBy: { createdAt: "desc" } } } });
 }
 
 export async function updateAdminOrderStatus(actorId: string, id: string, next: OrderStatus, note?: string) {
@@ -257,7 +257,7 @@ export async function setCustomRequestStatus(actorId: string, id: string, status
     if (["CANCELLED", "DECLINED", "ACCEPTED", "EXPIRED", "CONVERTED"].includes(request.status)) throw new Error("CUSTOM_REQUEST_CLOSED");
     const changed = await tx.customRequest.updateMany({ where: { id, status: request.status }, data: { status, ...(status === "DECLINED" ? { rejectionReason: reason } : {}) } });
     if (!changed.count) throw new Error("CUSTOM_REQUEST_CONFLICT");
-    if (status === "DECLINED" || status === "CANCELLED") await tx.quotation.updateMany({ where: { customRequestId: id, status: { in: ["DRAFT", "SENT"] } }, data: { status: "CANCELLED" } });
+    await tx.quotation.updateMany({ where: { customRequestId: id, status: { in: ["DRAFT", "SENT"] } }, data: { status: "CANCELLED" } });
     if (status === "DECLINED") await queueCommerceMail(tx, `art-declined:${id}`, request.userId);
     await tx.auditLog.create({ data: { actorId, action: "CUSTOM_REQUEST_STATUS_CHANGED", entityType: "CustomRequest", entityId: id, beforeData: { status: request.status }, afterData: { status, note: reason } } });
     return tx.customRequest.findUniqueOrThrow({ where: { id } });
@@ -265,32 +265,46 @@ export async function setCustomRequestStatus(actorId: string, id: string, status
   return { updated, emailDelivery: status === "DECLINED" ? await attemptCommerceMail(`art-declined:${id}`) : undefined };
 }
 
+async function priceQuotation(tx: Prisma.TransactionClient, artwork: bigint, delivery: bigint) {
+  const now = new Date();
+  const tax = await tx.taxConfiguration.findFirst({ where: { effectiveFrom: { lte: now }, OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }] }, orderBy: { effectiveFrom: "desc" } });
+  const rate = tax?.vatRegistered ? decimalPercentageToBasisPoints(tax.vatRate) : 0;
+  const inclusive = Boolean(tax?.vatRegistered && tax.priceInclusive);
+  const totals = calculateCheckoutTotals({ subtotal: artwork, discount: 0n, shipping: delivery, vatRegistered: Boolean(tax?.vatRegistered), vatRateBasisPoints: rate, pricesInclusive: inclusive });
+  requirePayableTotal(totals.total);
+  return { tax, rate, inclusive, totals };
+}
+
 export async function issueQuotation(actorId: string, id: string, input: { description: string; amount: string; deliveryAmount: string; preparationDays: number; deliveryTerms: string; specialConditions?: string; expiresAt: Date }) {
   if (input.expiresAt <= new Date()) throw new Error("QUOTATION_EXPIRY_MUST_BE_IN_FUTURE");
   if (parseKes(input.amount) <= 0n) throw new Error("QUOTATION_AMOUNT_MUST_BE_POSITIVE");
   const result = await prisma.$transaction(async (tx) => {
-    const request = await tx.customRequest.findUniqueOrThrow({ where: { id }, include: { user: { select: { email: true, name: true, id: true } } } });
+    await priceQuotation(tx, parseKes(input.amount), parseKes(input.deliveryAmount));
     const open = await tx.customRequest.updateMany({ where: { id, status: { in: ["SUBMITTED", "UNDER_REVIEW", "NEEDS_INFORMATION", "QUOTED"] } }, data: { status: "QUOTED" } });
     if (!open.count) throw new Error("CUSTOM_REQUEST_CLOSED");
+    const request = await tx.customRequest.findUniqueOrThrow({ where: { id }, select: { userId: true } });
+    await tx.quotation.updateMany({ where: { customRequestId: id, status: "SENT" }, data: { status: "CANCELLED" } });
     const quotation = await tx.quotation.create({ data: { customRequestId: id, description: input.description, amount: formatKes(parseKes(input.amount)), deliveryAmount: formatKes(parseKes(input.deliveryAmount)), currency: "KES", preparationDays: input.preparationDays, deliveryTerms: input.deliveryTerms, specialConditions: input.specialConditions, expiresAt: input.expiresAt, status: QuotationStatus.SENT, sentAt: new Date(), createdById: actorId } });
     await tx.auditLog.create({ data: { actorId, action: "QUOTATION_SENT", entityType: "Quotation", entityId: quotation.id, afterData: { customRequestId: id, amount: quotation.amount.toFixed(2), expiresAt: quotation.expiresAt.toISOString() } } });
-    return { quotation, user: request.user, trackingNumber: request.trackingNumber };
+    await queueCommerceMail(tx, `quote:${quotation.id}`, request.userId);
+    return quotation;
   });
-  const url = `${process.env.APP_URL || "http://localhost:3000"}/account?section=commissions&tracking=${result.trackingNumber}`;
-  await sendIdentityEmail({ userId: result.user.id, to: result.user.email, type: NotificationType.QUOTATION_NOTIFICATION, subject: `Artwork quotation · ${result.trackingNumber}`,
-    ...studioLetter({ title: "Your artwork quotation is ready", paragraphs: [`Hello ${result.user.name},`, `The studio has priced your request ${result.trackingNumber}. Artwork: KSh ${result.quotation.amount.toFixed(2)}. Delivery: KSh ${result.quotation.deliveryAmount.toFixed(2)}.`, "Review the scope, timing and terms in your account. An invoice is issued only if you accept."], action: { label: "Review quotation", url } }) });
-  return result.quotation;
+  return { ...result, emailDelivery: await attemptCommerceMail(`quote:${result.id}`) };
 }
 
 export async function answerQuotation(customerId: string, quotationId: string, accept: boolean) {
   const result = await prisma.$transaction(async (tx) => {
+    const target = await tx.quotation.findFirst({ where: { id: quotationId, customRequest: { userId: customerId } }, select: { customRequestId: true } });
+    if (!target) throw new Error("QUOTATION_NOT_FOUND");
+    await tx.$queryRaw`SELECT id FROM custom_requests WHERE id = ${target.customRequestId}::uuid FOR UPDATE`;
     const quotation = await tx.quotation.findUnique({ where: { id: quotationId }, include: { customRequest: true, order: { select: { id: true, orderNumber: true, totalAmount: true, currency: true } } } });
     if (!quotation || quotation.customRequest.userId !== customerId) throw new Error("QUOTATION_NOT_FOUND");
     if (quotation.status === QuotationStatus.ACCEPTED && quotation.order) {
-      if (accept) await queueCommerceMail(tx, `invoice:${quotation.order.id}`, customerId, quotation.order.id);
+      if (!accept) throw new Error("QUOTATION_UNAVAILABLE");
+      await queueCommerceMail(tx, `invoice:${quotation.order.id}`, customerId, quotation.order.id);
       return { id: quotation.id, status: QuotationStatus.ACCEPTED, orderId: quotation.order.id, orderNumber: quotation.order.orderNumber, totalAmount: quotation.order.totalAmount.toFixed(2), currency: quotation.order.currency };
     }
-    if (quotation.status !== QuotationStatus.SENT || quotation.expiresAt <= new Date() || ["DECLINED", "CANCELLED", "CONVERTED", "EXPIRED"].includes(quotation.customRequest.status)) throw new Error("QUOTATION_UNAVAILABLE");
+    if (quotation.status !== QuotationStatus.SENT || quotation.expiresAt <= new Date() || quotation.customRequest.status !== "QUOTED") throw new Error("QUOTATION_UNAVAILABLE");
     const next = accept ? QuotationStatus.ACCEPTED : QuotationStatus.DECLINED;
     if (!accept) {
       await tx.quotation.update({ where: { id: quotation.id }, data: { status: next, respondedAt: new Date() } });
@@ -301,12 +315,9 @@ export async function answerQuotation(customerId: string, quotationId: string, a
 
     const address = await tx.address.findFirst({ where: { userId: customerId, isDefault: true } });
     if (!address) throw new Error("DEFAULT_ADDRESS_REQUIRED");
-    const tax = await tx.taxConfiguration.findFirst({ where: { effectiveFrom: { lte: new Date() }, OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: new Date() } }] }, orderBy: { effectiveFrom: "desc" } });
     const artwork = parseKes(quotation.amount.toFixed(2));
     const delivery = parseKes(quotation.deliveryAmount.toFixed(2));
-    const rate = tax?.vatRegistered ? decimalPercentageToBasisPoints(tax.vatRate) : 0;
-    const inclusive = Boolean(tax?.vatRegistered && tax.priceInclusive);
-    const totals = calculateCheckoutTotals({ subtotal: artwork, discount: 0n, shipping: delivery, vatRegistered: Boolean(tax?.vatRegistered), vatRateBasisPoints: rate, pricesInclusive: inclusive });
+    const { tax, rate, inclusive, totals } = await priceQuotation(tx, artwork, delivery);
     const itemTax = tax?.vatRegistered ? calculateVat(artwork, rate, inclusive) : 0n;
     const orderNumber = `ORD-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${randomBytes(4).toString("hex").toUpperCase()}`;
     const order = await tx.order.create({ data: {
@@ -329,7 +340,7 @@ export async function answerQuotation(customerId: string, quotationId: string, a
     await tx.auditLog.create({ data: { actorId: customerId, action: "QUOTATION_ACCEPTED_ORDER_CREATED", entityType: "Quotation", entityId: quotation.id, afterData: { orderId: order.id, orderNumber, totalAmount: order.totalAmount.toFixed(2) } } });
     await queueCommerceMail(tx, `invoice:${order.id}`, customerId, order.id);
     return { id: quotation.id, status: next, orderId: order.id, orderNumber: order.orderNumber, totalAmount: order.totalAmount.toFixed(2), currency: order.currency };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   if (accept && result.orderId) await attemptCommerceMail(`invoice:${result.orderId}`);
   return result;
 }
@@ -367,9 +378,11 @@ export async function listAdminReturns() {
   return prisma.returnRequest.findMany({ include: { user: { select: { name: true, email: true } }, attachments: { select: { id: true } }, order: { select: { orderNumber: true, status: true, totalAmount: true, currency: true } } }, orderBy: { submittedAt: "desc" }, take: 200 });
 }
 
-export async function resolveAdminReturn(actorId: string, id: string, input: { status: string; decision?: string; resolution?: string; refundAmount?: string; refundSentConfirmed?: boolean }) {
+export async function resolveAdminReturn(actorId: string, id: string, input: { status: string; decision?: string; resolution?: string; refundAmount?: string; refundReference?: string; refundSentConfirmed?: boolean }) {
   const next = input.status as ReturnStatus;
   return prisma.$transaction(async (tx) => {
+    const { orderId } = await tx.returnRequest.findUniqueOrThrow({ where: { id }, select: { orderId: true } });
+    await lockOrder(tx, orderId);
     const current = await tx.returnRequest.findUniqueOrThrow({ where: { id } });
     const allowed: Record<ReturnStatus, readonly ReturnStatus[]> = {
       SUBMITTED: [ReturnStatus.UNDER_REVIEW, ReturnStatus.NEEDS_INFORMATION, ReturnStatus.APPROVED, ReturnStatus.REJECTED],
@@ -378,39 +391,14 @@ export async function resolveAdminReturn(actorId: string, id: string, input: { s
       APPROVED: [ReturnStatus.REPLACEMENT_ARRANGED, ReturnStatus.REFUND_RECORDED, ReturnStatus.RESOLVED],
       REPLACEMENT_ARRANGED: [ReturnStatus.RESOLVED], REJECTED: [ReturnStatus.RESOLVED], REFUND_RECORDED: [], RESOLVED: [],
     };
-    const manualRefundKey = `manual-return:${id}`;
-    if (current.status === ReturnStatus.REFUND_RECORDED && next === ReturnStatus.REFUND_RECORDED) {
-      const existing = await tx.refund.findUnique({ where: { idempotencyKey: manualRefundKey } });
-      if (!existing) throw new Error("REFUND_LEDGER_MISSING");
-      return current;
-    }
-    if (!allowed[current.status].includes(next)) throw new Error(`INVALID_RETURN_TRANSITION:${current.status}:${next}`);
-    if (next === ReturnStatus.REFUND_RECORDED && (!input.refundAmount || !input.resolution?.trim())) throw new Error("MANUAL_REFUND_REFERENCE_REQUIRED");
+    const replay = current.status === ReturnStatus.REFUND_RECORDED && next === ReturnStatus.REFUND_RECORDED;
+    if (!replay && !allowed[current.status].includes(next)) throw new Error(`INVALID_RETURN_TRANSITION:${current.status}:${next}`);
     if (next === ReturnStatus.REFUND_RECORDED) {
       if (!input.refundSentConfirmed) throw new Error("MANUAL_REFUND_CONFIRMATION_REQUIRED");
-      const manualReference = input.resolution?.trim();
-      if (!manualReference || !input.refundAmount) throw new Error("MANUAL_REFUND_REFERENCE_REQUIRED");
-      const payments = await tx.payment.findMany({ where: { orderId: current.orderId, status: { in: [PaymentStatus.SUCCEEDED, PaymentStatus.PARTIALLY_REFUNDED, PaymentStatus.REFUNDED] } }, include: { refunds: { select: { amount: true, status: true } } }, orderBy: { paidAt: "asc" } });
-      if (!payments.length) throw new Error("SUCCEEDED_PAYMENT_REQUIRED_FOR_REFUND");
-      const requestedAmount = parseKes(input.refundAmount!);
-      if (requestedAmount <= 0n) throw new Error("REFUND_AMOUNT_MUST_BE_POSITIVE");
-      const totalPaid = payments.reduce((total, payment) => total + parseKes(payment.amount.toFixed(2)), 0n);
-      const existingRefunds = payments.flatMap((payment) => payment.refunds).filter((refund) => ["SUCCEEDED", "MANUAL_RECORDED"].includes(refund.status)).reduce((total, refund) => total + parseKes(refund.amount.toFixed(2)), 0n);
-      if (existingRefunds + requestedAmount > totalPaid) throw new Error("REFUND_EXCEEDS_PAID_AMOUNT");
-      const payment = payments.find((candidate) => {
-        const already = candidate.refunds.filter((refund) => ["SUCCEEDED", "MANUAL_RECORDED"].includes(refund.status)).reduce((total, refund) => total + parseKes(refund.amount.toFixed(2)), 0n);
-        return already + requestedAmount <= parseKes(candidate.amount.toFixed(2));
-      });
-      if (!payment) throw new Error("REFUND_EXCEEDS_PAID_AMOUNT");
-      await tx.refund.create({ data: { paymentId: payment.id, idempotencyKey: manualRefundKey, amount: formatKes(requestedAmount), status: "MANUAL_RECORDED", reason: `Operator confirmed manual refund for return ${id}. Reference: ${manualReference}` } });
-      const paymentRefunds = payment.refunds.filter((refund) => ["SUCCEEDED", "MANUAL_RECORDED"].includes(refund.status)).reduce((total, refund) => total + parseKes(refund.amount.toFixed(2)), 0n) + requestedAmount;
-      await tx.payment.update({ where: { id: payment.id }, data: { status: paymentRefunds >= parseKes(payment.amount.toFixed(2)) ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED } });
-      const orderRefunded = existingRefunds + requestedAmount >= totalPaid;
-      const order = await tx.order.findUniqueOrThrow({ where: { id: current.orderId }, select: { status: true, paymentStatus: true } });
-      const orderStatus = orderRefunded ? OrderStatus.REFUNDED : OrderStatus.REFUND_PENDING;
-      const paymentStatus = orderRefunded ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
-      await tx.order.update({ where: { id: current.orderId }, data: { status: orderStatus, paymentStatus } });
-      await tx.orderStatusHistory.create({ data: { orderId: current.orderId, oldStatus: order.status, newStatus: orderStatus, changedById: actorId, note: `Manual refund recorded for return ${id}` } });
+      if (!input.refundReference || !input.refundAmount) throw new Error("MANUAL_REFUND_REFERENCE_REQUIRED");
+      if (replay && !await tx.refund.findUnique({ where: { idempotencyKey: `manual-return:${id}` }, select: { id: true } })) throw new Error("REFUND_LEDGER_MISSING");
+      await recordManualRefund(tx, actorId, orderId, input.refundReference, { kind: "return", returnId: id, amount: input.refundAmount });
+      if (replay) return current;
     }
     const updated = await tx.returnRequest.update({ where: { id }, data: {
       status: next, administratorDecision: input.decision?.trim() || null, resolution: input.resolution?.trim() || null,
@@ -419,5 +407,5 @@ export async function resolveAdminReturn(actorId: string, id: string, input: { s
     } });
     await tx.auditLog.create({ data: { actorId, action: "RETURN_REQUEST_RESOLVED", entityType: "ReturnRequest", entityId: id, beforeData: { status: current.status }, afterData: { status: next, decision: input.decision ?? null, resolution: input.resolution ?? null, refundAmount: input.refundAmount ?? null, providerRefundExecuted: false } } });
     return updated;
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }

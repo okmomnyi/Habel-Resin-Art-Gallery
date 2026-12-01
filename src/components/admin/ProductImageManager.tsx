@@ -4,65 +4,113 @@ import Image from "next/image";
 import { useState, type FormEvent } from "react";
 
 type ProductImage = { id: string; imageUrl: string; altText: string; isPrimary: boolean; displayOrder: number };
-type SignedUpload = { storageKey: string; imageUrl: string; contentType: string; maxBytes: number };
+type Draft = { id: string; file: File; alt: string; storageKey?: string };
+const field = "mt-1 block min-h-11 w-full min-w-0 border border-border bg-surface px-3 text-sm";
+const jsonHeaders = { "content-type": "application/json" };
+
+async function reply<T>(response: Response) {
+  const result = await response.json() as { data?: T; message?: string; error?: { message?: string } };
+  if (!response.ok || !result.data) throw new Error(result.error?.message || "The gallery could not be updated.");
+  return { data: result.data, message: result.message };
+}
 
 export function ProductImageManager({ productId, initialImages }: { productId: string; initialImages: ProductImage[] }) {
   const [images, setImages] = useState(initialImages);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const endpoint = `/api/admin/products/${productId}/images`;
+  const available = Math.max(0, 12 - images.length);
 
-  async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const file = data.get("file");
-    const altText = String(data.get("altText") ?? "").trim();
-    const isPrimary = data.get("isPrimary") === "on";
-    if (!(file instanceof File) || !file.size) { setMessage("Choose an image file first."); return; }
-    if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type) || file.size > 8 * 1024 * 1024) { setMessage("Choose a JPG, PNG, WebP or AVIF image up to 8 MB."); return; }
-    if (altText.length < 5 || altText.length > 180) { setMessage("Add useful alternative text between 5 and 180 characters."); return; }
-    setBusy(true); setMessage("");
+  function choose(files: File[]) {
+    if (!files.length) return;
+    if (files.length + drafts.length > available) { setMessage(`There are ${available} spaces left. Remove a selected file or choose fewer photos.`); return; }
+    if (files.some(f => !/^image\/(jpeg|png|webp|avif)$/.test(f.type) || !f.size || f.size > 8 * 1024 * 1024)) {
+      setMessage("Choose JPG, PNG, WebP or AVIF photos, up to 8 MB each. No files were added."); return;
+    }
+    setDrafts(current => [...current, ...files.map(file => ({ id: crypto.randomUUID(), file, alt: "" }))]); setMessage("");
+  }
+
+  async function attach(source: { storageKey: string } | { imageUrl: string }, altText: string) {
+    const { data: image } = await reply<ProductImage>(await fetch(endpoint, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ ...source, altText }) }));
+    setImages(current => current.some(i => i.id === image.id) ? current : [...current, image]);
+  }
+
+  async function upload(event: FormEvent) {
+    event.preventDefault(); setBusy(true); let saved = 0;
     try {
-      const signedResponse = await fetch("/api/admin/uploads/sign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId, contentType: file.type }) });
-      const signedJson = await signedResponse.json() as { data?: SignedUpload; error?: { message?: string } };
-      if (!signedResponse.ok || !signedJson.data) throw new Error(signedJson.error?.message || "Could not prepare secure image upload.");
-      const signed = signedJson.data;
-      if (file.size > signed.maxBytes) throw new Error("Choose an image up to 8 MB.");
-      const uploadUrl = new URLSearchParams({ productId, storageKey: signed.storageKey });
-      const uploadedResponse = await fetch(`/api/admin/uploads?${uploadUrl}`, { method: "POST", headers: { "Content-Type": signed.contentType }, body: file });
-      const uploadResult = await uploadedResponse.json() as { error?: { message?: string } };
-      if (!uploadedResponse.ok) throw new Error(uploadResult.error?.message || "Image upload did not complete. Please try again.");
-      const saveResponse = await fetch(`/api/admin/products/${productId}/images`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ storageKey: signed.storageKey, altText, isPrimary }) });
-      const saved = await saveResponse.json() as { data?: ProductImage; error?: { message?: string } };
-      if (!saveResponse.ok || !saved.data) throw new Error(saved.error?.message || "Image uploaded but could not be attached to the product.");
-      setImages((current) => [...current.map((image) => isPrimary ? { ...image, isPrimary: false } : image), saved.data!]);
-      form.reset(); setMessage("Artwork image saved.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Image upload failed."); }
+      for (const draft of drafts) {
+        setMessage(`Saving ${saved + 1} of ${drafts.length}: ${draft.file.name}`);
+        let key = draft.storageKey;
+        if (!key) {
+          const { data: signed } = await reply<{ storageKey: string; contentType: string }>(await fetch("/api/admin/uploads/sign", {
+            method: "POST", headers: jsonHeaders, body: JSON.stringify({ productId, contentType: draft.file.type }),
+          }));
+          const params = new URLSearchParams({ productId, storageKey: signed.storageKey });
+          await reply(await fetch(`/api/admin/uploads?${params}`, { method: "POST", headers: { "content-type": signed.contentType }, body: draft.file }));
+          key = signed.storageKey;
+          setDrafts(current => current.map(d => d.id === draft.id ? { ...d, storageKey: signed.storageKey } : d));
+        }
+        await attach({ storageKey: key }, draft.alt.trim());
+        saved++; setDrafts(current => current.filter(d => d.id !== draft.id));
+      }
+      setMessage(`${saved} ${saved === 1 ? "photo" : "photos"} saved.`);
+    } catch (error) {
+      setMessage(`${saved} saved. ${error instanceof Error ? error.message : "Upload failed."} The remaining selections are still here.`);
+    } finally { setBusy(false); }
+  }
+
+  async function link(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = event.currentTarget, values = new FormData(form); setBusy(true);
+    try {
+      await attach({ imageUrl: String(values.get("imageUrl")).trim() }, String(values.get("altText")).trim());
+      form.reset(); setMessage("Hosted image linked.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not link the image."); }
     finally { setBusy(false); }
   }
 
-  async function remove(imageId: string) {
-    setBusy(true); setMessage("");
+  async function change(imageId: string, method: "PATCH" | "DELETE") {
+    setBusy(true);
     try {
-      const response = await fetch(`/api/admin/products/${productId}/images`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ imageId }) });
-      const result = await response.json() as { error?: { message?: string } };
-      if (!response.ok) throw new Error(result.error?.message || "Could not remove the image.");
-      setImages((current) => { const next = current.filter((image) => image.id !== imageId); if (next.length && !next.some((image) => image.isPrimary)) next[0].isPrimary = true; return [...next]; });
-      setMessage("Image removed.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Image could not be removed."); }
+      const { message: notice } = await reply(await fetch(endpoint, { method, headers: jsonHeaders, body: JSON.stringify({ imageId }) }));
+      const { data } = await reply<ProductImage[]>(await fetch(endpoint, { cache: "no-store" }));
+      setImages(data); setMessage(notice || (method === "PATCH" ? "Cover photo updated." : "Photo removed."));
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not update the photo."); }
     finally { setBusy(false); }
   }
 
-  return <section className="border border-border bg-surface p-5 md:p-7">
-    <p className="text-[10px] uppercase tracking-[0.16em] text-sage">Artwork media</p><h2 className="mt-2 font-serif text-2xl">Product images</h2>
-    <p className="mt-2 text-xs leading-5 text-muted">JPG, PNG, WebP or AVIF · 8 MB maximum · write alt text describing the artwork.</p>
-    <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{images.map((image) => <figure key={image.id} className="border border-border p-2"><div className="relative aspect-square bg-mat"><Image src={image.imageUrl} alt={image.altText} fill unoptimized sizes="260px" className="object-cover"/></div><figcaption className="flex items-center justify-between gap-2 pt-2"><span className="text-[10px] text-muted">{image.isPrimary ? "Primary image" : image.altText}</span><button type="button" disabled={busy} onClick={() => void remove(image.id)} className="text-[10px] underline underline-offset-4 disabled:opacity-50">Remove</button></figcaption></figure>)}</div>
-    <form onSubmit={(event) => void upload(event)} className="mt-6 grid gap-3 border-t border-border pt-5 md:grid-cols-[1fr_1fr_auto] md:items-end">
-      <label className="grid gap-1.5 text-xs">Choose image<input name="file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required className="min-w-0 text-xs"/></label>
-      <label className="grid gap-1.5 text-xs">Alternative text<input name="altText" required minLength={5} maxLength={180} placeholder="Blue resin waves across a round tray" className="h-10 border border-border px-3 text-sm"/></label>
-      <label className="flex items-center gap-2 text-xs"><input name="isPrimary" type="checkbox" className="accent-charcoal"/>Set as primary</label>
-      <button disabled={busy} className="w-fit bg-charcoal px-5 py-3 text-[10px] uppercase tracking-wider text-on-action disabled:opacity-50 md:col-span-3">{busy ? "Uploading…" : "Upload artwork image"}</button>
-      <p role="status" className="min-h-5 text-xs text-muted md:col-span-3">{message}</p>
-    </form>
+  return <section id="photos" className="scroll-mt-5 border border-border bg-surface p-5 md:p-7">
+    <h2 className="font-serif text-2xl">Product photos</h2>
+    <p className="mt-2 text-sm text-muted">{images.length} of 12 photos. The cover appears first in the shop. Upload images you have permission to publish.</p>
+    <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">{images.map(image => <figure key={image.id} className="min-w-0 border border-border p-2">
+      <div className="relative aspect-square bg-mat"><Image src={image.imageUrl} alt={image.altText} fill unoptimized sizes="240px" className="object-cover"/></div>
+      <figcaption className="mt-2 text-xs"><p className="wrap-anywhere">{image.altText}</p><div className="flex flex-wrap items-center gap-x-3">
+        {image.isPrimary ? <strong>Cover photo</strong> : <button disabled={busy} onClick={() => void change(image.id, "PATCH")} className="min-h-11 underline">Make cover</button>}
+        <button disabled={busy} onClick={() => void change(image.id, "DELETE")} className="min-h-11 underline">Remove</button>
+      </div></figcaption>
+    </figure>)}</div>
+    <form onSubmit={upload} className="mt-5 border-t border-border pt-4"><fieldset disabled={busy} className="min-w-0 space-y-3">
+      <label className="block text-sm font-semibold">Choose photos
+        <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" disabled={available <= drafts.length}
+          onChange={e => { choose(Array.from(e.currentTarget.files ?? [])); e.currentTarget.value = ""; }} className="mt-2 block w-full min-w-0 text-sm"/>
+      </label>
+      <p className="text-xs text-muted">Select several files at once, up to 8 MB each. Describe what each photo shows.</p>
+      {drafts.map(d => <div key={d.id} className="min-w-0 border border-border p-3">
+        <label className="block text-sm wrap-anywhere">Description for {d.file.name}
+          <input required minLength={5} maxLength={180} value={d.alt} onChange={e => { const alt = e.target.value; setDrafts(current => current.map(i => i.id === d.id ? { ...i, alt } : i)); }} className={field}/>
+        </label>
+        <button type="button" className="min-h-11 text-xs underline" onClick={() => setDrafts(current => current.filter(i => i.id !== d.id))}>Remove selection</button>
+      </div>)}
+      <button disabled={!drafts.length} className="gallery-button disabled:opacity-50">{busy ? "Saving…" : "Upload selected photos"}</button>
+    </fieldset></form>
+    <details className="mt-5 border-t border-border pt-3"><summary className="cursor-pointer py-2 text-sm font-semibold">Use a hosted image link instead</summary>
+      <form onSubmit={link}><fieldset disabled={busy || available <= drafts.length} className="min-w-0 space-y-3 text-sm">
+        <p className="text-xs leading-5 text-muted">Use a permanent HTTPS image on an approved artwork host. Removing a linked photo only removes it from this gallery.</p>
+        <label className="block">Image URL<input type="url" name="imageUrl" required maxLength={2048} className={field}/></label>
+        <label className="block">Image description<input name="altText" required minLength={5} maxLength={180} className={field}/></label>
+        <button className="gallery-button-outline">Add image link</button>
+      </fieldset></form>
+    </details>
+    <p role="status" className="mt-3 text-sm text-muted">{message}</p>
   </section>;
 }

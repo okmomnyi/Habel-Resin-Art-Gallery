@@ -8,11 +8,11 @@ import { postBrevoEmail } from "./brevo";
 import { customOrderInvoice, paymentReceipt } from "./receipts";
 
 const provider = "commerce-brevo";
-type Event = "receipt" | "invoice" | "art-received" | "art-declined";
+type Event = "receipt" | "invoice" | "quote" | "art-received" | "art-declined";
 export type MailKey = `${Event}:${string}`;
 
 export async function queueCommerceMail(tx: Prisma.TransactionClient, key: MailKey, userId: string, orderId?: string) {
-  const type = key.startsWith("receipt:") ? "PAYMENT_CONFIRMATION" : key.startsWith("invoice:") ? "ORDER_CONFIRMATION" : key.startsWith("art-received:") ? "CUSTOM_REQUEST_CONFIRMATION" : "OTHER";
+  const type = key.startsWith("receipt:") ? "PAYMENT_CONFIRMATION" : key.startsWith("invoice:") ? "ORDER_CONFIRMATION" : key.startsWith("quote:") ? "QUOTATION_NOTIFICATION" : key.startsWith("art-received:") ? "CUSTOM_REQUEST_CONFIRMATION" : "OTHER";
   await tx.notificationLog.upsert({ where: { idempotencyKey: key }, update: {}, create: {
     idempotencyKey: key, provider, userId, orderId, notificationType: type, status: "QUEUED", nextAttemptAt: new Date(),
   } });
@@ -20,6 +20,15 @@ export async function queueCommerceMail(tx: Prisma.TransactionClient, key: MailK
 
 async function messageFor(key: string, archiveId: string) {
   const [event, id] = key.split(":");
+  if (event === "quote") {
+    const quote = await prisma.quotation.findUniqueOrThrow({ where: { id }, include: { customRequest: { select: { trackingNumber: true, status: true, user: { select: { name: true, email: true } } } } } });
+    if (quote.status !== "SENT" || quote.expiresAt <= new Date() || quote.customRequest.status !== "QUOTED") return null;
+    const { user, trackingNumber } = quote.customRequest;
+    const url = new URL(`/account?section=commissions&tracking=${encodeURIComponent(trackingNumber)}`, appUrl()).href;
+    return { to: user.email, subject: `Artwork quotation · ${trackingNumber}`, ...studioLetter({ title: "Your artwork quotation is ready",
+      paragraphs: [`Hello ${user.name},`, `Artwork: KSh ${quote.amount.toFixed(2)}. Delivery: KSh ${quote.deliveryAmount.toFixed(2)}.`, `Review the current offer and terms for ${trackingNumber} in your account. A revised quotation replaces any previous unaccepted offer. You will receive an invoice only if you accept.`],
+      action: { label: "Review quotation", url } }) };
+  }
   if (event === "receipt") {
     const receipt = await paymentReceipt(id, archiveId);
     const url = new URL(`/account/orders/${encodeURIComponent(receipt.orderNumber)}`, appUrl()).href;
@@ -51,15 +60,20 @@ async function messageFor(key: string, archiveId: string) {
 async function deliver(key: string) {
   const job = await prisma.notificationLog.findUniqueOrThrow({ where: { idempotencyKey: key, provider } });
   if (job.status === "SENT") return "sent" as const;
+  if (job.status === "CANCELLED") return "cancelled" as const;
   const now = new Date();
   const claim = await prisma.notificationLog.updateMany({ where: {
-    id: job.id, status: { not: "SENT" }, attempts: job.attempts, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
+    id: job.id, status: { in: ["QUEUED", "FAILED"] }, attempts: job.attempts, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
   }, data: { status: "QUEUED", attempts: { increment: 1 }, nextAttemptAt: new Date(now.getTime() + 120_000) } });
   if (!claim.count) return "queued" as const;
   const attempt = { id: job.id, attempts: job.attempts + 1 };
   try {
     // Archive a verified payment even when email credentials are temporarily unavailable.
     const message = await messageFor(key, job.id);
+    if (!message) {
+      await prisma.notificationLog.update({ where: attempt, data: { status: "CANCELLED", errorMessage: "Quotation is no longer open.", nextAttemptAt: null } });
+      return "cancelled" as const;
+    }
     const apiKey = process.env.BREVO_API_KEY, email = process.env.BREVO_SENDER_EMAIL;
     if (!apiKey || !email) throw new Error("Transactional sender is not configured");
     const response = await postBrevoEmail({ apiKey, email, name: brandName }, { ...message, headers: { idempotencyKey: job.id } });
@@ -86,7 +100,7 @@ export async function attemptCommerceMail(key: MailKey) {
 }
 
 export async function retryCommerceMail() {
-  const jobs = await prisma.notificationLog.findMany({ where: { provider, status: { not: "SENT" }, nextAttemptAt: { lte: new Date() } }, orderBy: { nextAttemptAt: "asc" }, take: 8, select: { idempotencyKey: true } });
+  const jobs = await prisma.notificationLog.findMany({ where: { provider, status: { in: ["QUEUED", "FAILED"] }, nextAttemptAt: { lte: new Date() } }, orderBy: { nextAttemptAt: "asc" }, take: 8, select: { idempotencyKey: true } });
   const results = await Promise.all(jobs.map(job => {
     if (!job.idempotencyKey) throw new Error("Missing commerce mail key");
     return deliver(job.idempotencyKey);

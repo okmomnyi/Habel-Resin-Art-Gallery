@@ -3,6 +3,7 @@ import test from "node:test";
 import { prepareProductImageUpload, detectImageMime, validateProductImageObject } from "../../src/modules/storage/r2.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { customerObjectKey, openCustomerFile, sealCustomerFile } from "../../src/modules/storage/customer-files.ts";
+import { hostedProductImage } from "../../src/modules/catalog/image-link.ts";
 
 test("private bucket objects require the right key, object identity, and unmodified ciphertext", () => {
   const previous = process.env.R2_CUSTOMER_ENCRYPTION_KEY;
@@ -58,4 +59,13 @@ test("product image verifier checks actual image bytes, declared type, size and 
 
 test("R2 upload preparation rejects unsupported image types", async () => {
   assert.throws(() => prepareProductImageUpload("d266969f-c812-42d0-bcad-c232a08cc603", "image/svg+xml"), /IMAGE_UPLOAD_TYPE_INVALID/);
+});
+
+test("linked gallery photos use an approved public image location, not private or app-managed objects", () => {
+  const base = "https://images.example.test";
+  assert.equal(hostedProductImage(`${base}/catalog/flower.jpg`), `${base}/catalog/flower.jpg`);
+  for (const path of ["/customer/v1/photo.png", "/products/another-photo.jpg", "/site/badge.svg", "/catalog/flower.jpg?token=private"]) {
+    assert.throws(() => hostedProductImage(base + path), /PRODUCT_IMAGE_LINK_INVALID/);
+  }
+  assert.throws(() => hostedProductImage("https://unapproved.example.invalid/piece.png"), /PRODUCT_IMAGE_LINK_INVALID/);
 });

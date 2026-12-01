@@ -169,6 +169,15 @@ try {
   assert.equal((await expect(cron(), 200)).expired, 0);
   const { checkCustomerDocuments } = await import("./customer-documents.mjs");
   await checkCustomerDocuments({ base, origin: env.APP_URL, temp, client, one, expect, post, cron, buyer, winner, loser, order, replacement, abandoned, secret, callback, paidRef: timely.instruction.providerReference });
+  const discountBuyer = await buyer(14), discountedPiece = await artwork(1, 25);
+  for (const [percent, expected] of [[10, "22.50"], [100, "0.00"]]) {
+    const code = `FIXTURE${percent}`;
+    await client.query("insert into coupons(id,code,discount_type,discount_value,start_at,updated_at) values($1,$2,'PERCENTAGE',$3,timestamp '2000-01-01',now())", [randomUUID(),code,percent]);
+    const result = await expect(post("/api/checkout", { lines: [line(discountedPiece,1)], addressId: discountBuyer.addressId, shippingOptionCode: "pickup", couponCode: code, idempotencyKey: randomUUID() }, discountBuyer), 400);
+    assert.equal(result.code, "UNPAYABLE_TOTAL"); assert(result.message.includes(expected));
+  }
+  assert.deepEqual(await stock(discountedPiece), { hand: 1, reserved: 0 });
+  assert.equal((await one("select count(*)::int as n from orders where user_id=$1", [discountBuyer.id])).n, 0);
   const payer = await buyer(11);
   async function fiveShillingOrder() {
     const piece = await artwork(1, 5);

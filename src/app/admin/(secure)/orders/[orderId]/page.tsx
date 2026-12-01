@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getAdminOrder } from "@/modules/admin/service";
 import { requireAdminPageActor } from "@/modules/admin/auth";
 import { OrderFulfilment } from "@/components/admin/OrderFulfilment";
+import { AdminJsonForm } from "@/components/admin/AdminJsonForm";
 
 type Props = { params: Promise<{ orderId: string }> };
 export default async function AdminOrderDetailPage({ params }: Props) {
@@ -14,6 +15,17 @@ export default async function AdminOrderDetailPage({ params }: Props) {
     {order.quotation && <Link className="gallery-link mt-3 block text-sm" href={`/admin/custom-requests?tracking=${order.quotation.customRequest.trackingNumber}`}>Custom request: {order.quotation.customRequest.trackingNumber}</Link>}
     {order.quotation && <a className="gallery-link mt-3 block text-sm" href={`/api/account/orders/${order.id}/invoice`}>Download custom artwork invoice (PDF)</a>}
     {order.notifications.length > 0 && <a className="gallery-link mt-3 inline-block text-sm" href={`/api/account/orders/${order.id}/receipt`}>Download archived payment receipt</a>}
+    {order.payments.flatMap(payment => payment.refunds.map(refund =>
+      <section key={refund.id} className="mt-4 max-w-xl border border-border bg-surface p-4 text-sm">
+        <h2 className="font-semibold">Refund · KSh {refund.amount.toFixed(2)}</h2>
+        {refund.status === "PENDING" && refund.idempotencyKey === `late-payment:${payment.id}` ? <>
+          <p className="my-3">The payment arrived after checkout closed. Check the merchant statement, refund the full amount in M-Pesa, then record that transfer here. This form does not send money.</p>
+          <AdminJsonForm endpoint={`/api/admin/orders/${order.id}/refunds/${refund.id}`} fields={[
+            { name: "refundReference", label: "M-Pesa refund transaction reference", required: true },
+            { name: "refundSentConfirmed", label: "I verified that the full refund was sent", type: "checkbox", required: true },
+          ]} submitLabel="Record completed refund"/>
+        </> : <p className="mt-2">{refund.status.replaceAll("_", " ")}{refund.providerReference && ` · ${refund.providerReference}`}{refund.processedAt && ` · ${refund.processedAt.toLocaleDateString("en-KE")}`}</p>}
+      </section>))}
     {order.payments.filter(p => p.provider === "MPESA" && (p.callbackReceivedAt || p.reconciliationIssue || p.providerReference && !p.providerEventReference)).map(p =>
       <section key={p.id} className="mt-4 border border-border bg-surface p-4 text-sm">
         <h2 className="font-semibold">M-Pesa reconciliation</h2>

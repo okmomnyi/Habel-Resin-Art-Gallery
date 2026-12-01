@@ -162,6 +162,7 @@ enum NotificationStatus {
   QUEUED
   SENT
   FAILED
+  CANCELLED
 }
 
 enum NotificationType {
@@ -651,6 +652,7 @@ model Quotation {
   createdBy         User?           @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: SetNull)
   order             Order?          @relation("OrderQuotation")
 
+  // The handover migration enforces one SENT row per request with a partial unique index.
   @@index([customRequestId, status])
   @@map("quotations")
 }

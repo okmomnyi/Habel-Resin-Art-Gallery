@@ -7,7 +7,7 @@ import { getCurrentActor } from "@/modules/identity/service";
 import { rateLimitIdentity, requestClientKey } from "@/modules/identity/rate-limit";
 import { reserveStockInTransaction, type StockLine } from "@/modules/inventory/service";
 import { applyPercentDiscount, calculateVat, formatKes, parseKes } from "@/modules/orders/money";
-import { allocateAmount, calculateCheckoutTotals, decimalPercentageToBasisPoints } from "@/modules/checkout/pricing";
+import { allocateAmount, calculateCheckoutTotals, decimalPercentageToBasisPoints, requirePayableTotal, UnpayableTotalError } from "@/modules/checkout/pricing";
 import { getConfiguredShippingOptions } from "@/modules/shipping/options";
 import { allowsTestPickup, testPickupCode } from "@/modules/shipping/test-pickup";
 import { getPendingOrderExpiry, MAX_CHECKOUT_QUANTITY, reservationDeadline } from "@/modules/orders/reservation";
@@ -27,6 +27,7 @@ class CheckoutError extends Error {
 }
 
 function jsonCheckoutError(error: unknown): Response {
+  if (error instanceof UnpayableTotalError) return Response.json({ error: { code: error.code, message: error.message } }, { status: 400 });
   if (error instanceof CheckoutError) return Response.json({ error: { code: error.code, message: error.message } }, { status: error.status });
   if (error instanceof Error && error.message.startsWith("INSUFFICIENT_STOCK:")) return Response.json({ error: { code: "INSUFFICIENT_STOCK", message: "Another customer reserved this stock. Review the available quantities in your cart." } }, { status: 409 });
   if (isCheckoutConflict(error)) return Response.json({ error: { code: "CHECKOUT_CONFLICT", message: "Stock or order details changed during checkout. Please try again." } }, { status: 409 });
@@ -137,6 +138,7 @@ export async function POST(request: Request) {
         vatRateBasisPoints: tax ? decimalPercentageToBasisPoints(tax.vatRate) : 0,
         pricesInclusive: Boolean(tax?.vatRegistered && tax.priceInclusive),
       });
+      requirePayableTotal(totals.total);
       const productTaxTotal = allocateAmount(
         tax?.vatRegistered ? calculateVat(subtotal - discount, decimalPercentageToBasisPoints(tax.vatRate), Boolean(tax.priceInclusive)) : 0n,
         lines.map((line, index) => line.baseAmount - discountShares[index]),
