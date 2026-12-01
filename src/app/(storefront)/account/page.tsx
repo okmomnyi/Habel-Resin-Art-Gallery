@@ -12,16 +12,18 @@ import { CatalogControls } from "@/components/storefront/CatalogControls";
 import { prisma } from "@/lib/db";
 import type { Actor } from "@/lib/security/authorization";
 import { getPublicCategories, getPublicProducts } from "@/modules/catalog/storefront";
-import { catalogHref, readCatalogFilters, type CatalogFilters, type CatalogSearchParams } from "@/modules/catalog/filters";
+import { catalogHref, readCatalogFilters, readPage, type CatalogFilters, type CatalogSearchParams } from "@/modules/catalog/filters";
 import { getAccount, getCurrentActor, listAddresses } from "@/modules/identity/service";
 import { releaseDueReservations } from "@/modules/orders/expiration";
 import { NavigationLink } from "@/components/NavigationLink";
+import { NotificationPanel } from "@/components/notifications/NotificationPanel";
 
 export const metadata = { title: "My account" };
 
 const sections = [
   { id: "overview", label: "Overview", href: "/account", icon: "home" },
   { id: "orders", label: "Orders & returns", href: "/account?section=orders", icon: "delivery" },
+  { id: "notifications", label: "Notifications", href: "/account?section=notifications", icon: "bell" },
   { id: "commissions", label: "Custom artwork", href: "/account?section=commissions", icon: "brush" },
   { id: "profile", label: "Profile", href: "/account?section=profile", icon: "account" },
 ] as const satisfies readonly { id: string; label: string; href: string; icon: GalleryIconName }[];
@@ -42,7 +44,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       <SignOutButton/>
     </header>
     <div className="grid items-start gap-6 lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:gap-8">
-      <nav aria-label="Account sections" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface p-2 sm:grid-cols-4 lg:grid-cols-1">
+      <nav aria-label="Account sections" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface p-2 sm:grid-cols-3 lg:grid-cols-1">
         {sections.map(item => <NavigationLink key={item.id} href={item.href} aria-current={item.id === selected.id ? "page" : undefined}
           className="flex min-h-11 items-center gap-2 rounded-md px-3 text-[0.8125rem] font-semibold text-gallery-copy hover:bg-mat aria-[current=page]:bg-mat aria-[current=page]:text-charcoal">
           <GalleryIcon name={item.icon} className="size-3.5 shrink-0"/>{item.label}
@@ -51,6 +53,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       <div className="min-w-0">
         {selected.id === "overview" && <Overview userId={actor.userId} filters={filters}/>}
         {selected.id === "orders" && <Orders userId={actor.userId}/>}
+        {selected.id === "notifications" && <NotificationPanel scope="customer" requested={readPage(params.page)}/>}
         {selected.id === "commissions" && <Commissions userId={actor.userId} tracking={tracking}/>}
         {selected.id === "profile" && <Profile actor={actor}/>}
       </div>

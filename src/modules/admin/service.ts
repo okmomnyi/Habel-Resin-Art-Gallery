@@ -56,6 +56,17 @@ export async function setAdminCouponActive(actorId: string, id: string, isActive
   });
 }
 
+export async function publishAdminCoupon(actorId: string, id: string, published: boolean) {
+  return prisma.$transaction(async tx => {
+    const changed = await tx.coupon.updateMany({ where: { id, publishedAt: published ? null : { not: null } },
+      data: { publishedAt: published ? new Date() : null } });
+    const coupon = await tx.coupon.findUniqueOrThrow({ where: { id } });
+    if (changed.count) await tx.auditLog.create({ data: { actorId, entityType: "Coupon", entityId: id,
+      action: published ? "COUPON_PUBLISHED_TO_INBOX" : "COUPON_HIDDEN_FROM_INBOX" } });
+    return coupon;
+  });
+}
+
 export async function dashboardOverview(now = new Date()) {
   await requireAdminActor();
   const eastAfricaOffset = 3 * 3_600_000;
@@ -386,9 +397,9 @@ export async function createCustomerReturn(customerId: string, input: { orderId:
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 }
 
-export async function listAdminReturns() {
+export async function listAdminReturns(trackingNumber?: string) {
   await requireAdminActor();
-  return prisma.returnRequest.findMany({ include: { user: { select: { name: true, email: true } }, attachments: { select: { id: true } }, order: { select: { orderNumber: true, status: true, totalAmount: true, currency: true } } }, orderBy: { submittedAt: "desc" }, take: 200 });
+  return prisma.returnRequest.findMany({ where: { trackingNumber }, include: { user: { select: { name: true, email: true } }, attachments: { select: { id: true } }, order: { select: { orderNumber: true, status: true, totalAmount: true, currency: true } } }, orderBy: { submittedAt: "desc" }, take: 200 });
 }
 
 export async function resolveAdminReturn(actorId: string, id: string, input: { status: string; decision?: string; resolution?: string; refundAmount?: string; refundReference?: string; refundSentConfirmed?: boolean }) {

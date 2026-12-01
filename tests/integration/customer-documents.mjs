@@ -67,6 +67,8 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   await checkDenied(loser, 403);
   await checkDenied(admin, 403);
   assert.equal((await get(img.file_url,admin)).status,403);
+  assert.equal((await expect(get("/api/notifications", admin), 200)).unread, null);
+  await expect(post("/api/notifications", { scope: "staff", keys: [`commission:${commission.id}`] }, admin), 403);
   const setup=await expect(post("/api/auth/admin/mfa/setup",{},admin),200);
   await expect(post("/api/auth/admin/mfa/confirm",{code:totpCodeForCounter(setup.secret,BigInt(Math.floor(Date.now()/30000)))},admin),200);
   assert.equal((await get(img.file_url,admin)).status,200);
@@ -215,9 +217,11 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   assert((await expect(get("/api/admin/custom-requests", admin), 200)).some(r => r.trackingNumber === commission.trackingNumber));
   assert((await expect(get("/api/admin/returns", admin), 200)).some(r => r.trackingNumber === returned.trackingNumber));
   assert((await (await get(`/admin/orders/${replacement.id}`, admin)).text()).includes(replacement.orderNumber));
+  const { checkNotifications } = await import("./notifications.mjs");
+  const inboxOffer = await checkNotifications({ get, post, patch, expect, one, client, admin, winner, loser, replacement, commission, returned });
   if (process.argv.includes("--navigation")) {
     const { checkNavigation } = await import("./navigation.mjs");
-    await checkNavigation({ base, origin, customer: winner, admin });
+    await checkNavigation({ base, origin, customer: winner, admin, inboxOffer });
   }
   const aged = await client.query("update sessions set second_factor_verified_at=second_factor_verified_at-interval '13 hours' where user_id=$1 and second_factor_verified_at is not null", [admin.id]);
   assert.equal(aged.rowCount, 1);

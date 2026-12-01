@@ -32,7 +32,10 @@ export const couponCreateSchema = z.object({
     context.addIssue({ code: "custom", path: ["expiresAt"], message: "Expiry must be after the start date." });
   }
 });
-export const couponPatchSchema = z.object({ isActive: z.boolean() });
+export const couponPatchSchema = z.union([
+  z.object({ isActive: z.boolean() }).strict(),
+  z.object({ published: z.boolean() }).strict(),
+]);
 
 const productFieldsSchema = z.object({
   name: z.string().trim().min(2).max(160), slug, description: z.string().trim().min(10).max(10000),

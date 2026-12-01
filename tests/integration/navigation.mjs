@@ -54,7 +54,7 @@ async function checkSalesLayout(page, width) {
   await page.setViewportSize(previous);
 }
 
-export async function checkNavigation({ base, origin, customer, admin }) {
+export async function checkNavigation({ base, origin, customer, admin, inboxOffer }) {
   for (const mobile of [true, false]) {
     const browser = await (mobile ? webkit : chromium).launch();
     const context = await browser.newContext(mobile ? { ...devices["iPhone 13"], viewport: { width: 320, height: 568 } } : { viewport: { width: 1440, height: 900 } });
@@ -68,7 +68,7 @@ export async function checkNavigation({ base, origin, customer, admin }) {
         if (!["document", "fetch"].includes(request.resourceType())) return route.continue();
         // Proxy only local page/data reads: mobile WebKit will not send production Secure cookies over HTTP.
         const headers = await request.allHeaders();
-        if (["POST", "PATCH", "DELETE"].includes(request.method()) && url.pathname.startsWith("/api/admin/") && headers.origin === base) headers.origin = origin;
+        if (["POST", "PATCH", "DELETE"].includes(request.method()) && url.pathname.startsWith("/api/") && headers.origin === base) headers.origin = origin;
         const response = await route.fetch({ maxRedirects: 0, headers: { ...headers, cookie: [headers.cookie, actor.cookie].filter(Boolean).join("; ") } });
         return route.fulfill({ response });
       });
@@ -100,6 +100,27 @@ export async function checkNavigation({ base, origin, customer, admin }) {
       } finally { heldPath = undefined; release(); }
       await page.waitForURL(`${base}/account`);
       const sections = page.getByRole("navigation", { name: "Account sections" });
+      await follow(bar.getByRole("link", { name: /^Notifications/ }));
+      const notices = page.getByRole("region", { name: "Account notifications" });
+      if (mobile) {
+        await activate(notices.getByRole("button", { name: "Claim offer" }));
+        await notices.getByRole("link", { name: "Use at checkout" }).waitFor();
+        await activate(notices.getByRole("button", { name: "Mark this page as read" }));
+        await notices.getByText("0 unread", { exact: true }).waitFor();
+        assert(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "Bell must fit the 320px navigation");
+      } else {
+        await page.goto(`${base}/shop/${inboxOffer.productSlug}`);
+        await page.getByRole("button", { name: "Add to cart" }).click();
+        await follow(bar.getByRole("link", { name: /^Notifications/ }));
+        await follow(notices.getByRole("link", { name: "Use at checkout" }));
+        assert.equal(await page.getByLabel("Coupon code (optional)").inputValue(), inboxOffer.code);
+        assert.equal(await page.getByLabel("Saved offers").inputValue(), inboxOffer.code);
+        await page.getByLabel("Saved offers").selectOption("");
+        assert.equal(await page.getByLabel("Coupon code (optional)").inputValue(), "");
+        await page.getByLabel("Saved offers").selectOption(inboxOffer.code);
+        assert.equal(await page.getByLabel("Coupon code (optional)").inputValue(), inboxOffer.code);
+        await page.goto(base + "/account");
+      }
       for (const label of ["Profile", "Custom artwork", "Orders & returns", "Overview"]) {
         await follow(sections.getByRole("link", { name: label, exact: true }));
       }

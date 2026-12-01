@@ -7,6 +7,7 @@ const shapes = {
   brush: <><path d="m10 14 8-10a2 2 0 0 1 3 3l-10 8"/><path d="M11 18c-1 3-5 3-8 2 2-1 2-2 2-4a3 3 0 0 1 6 2Z"/></>,
   story: <><path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14"/></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></>,
+  bell: <><path d="M5 16c2-2 2-4 2-7a5 5 0 0 1 10 0c0 3 0 5 2 7l1 1H4zM10 20a2.3 2.3 0 0 0 4 0"/></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></>,
   filter: <><path d="M3 6h7m4 0h7M3 12h12m4 0h2M3 18h3m4 0h11"/><circle cx="12" cy="6" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></>,
   account: <><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21v-2a7.5 6 0 0 1 15 0v2"/></>,

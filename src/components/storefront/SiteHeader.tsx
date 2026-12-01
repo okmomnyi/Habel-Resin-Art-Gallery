@@ -8,6 +8,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { BrandMark } from "@/components/BrandMark";
 import { CartLink } from "./CartState";
 import { GalleryHomeLink } from "./GalleryHomeLink";
+import { InboxBell } from "@/components/notifications/InboxBell";
 
 const links = [
   ["Home", "/", "home"],
@@ -39,6 +40,7 @@ export function SiteHeader() {
       <div className="flex items-center">
         <NavigationLink href="/search" aria-label="Search artwork" title="Search artwork" aria-current={current("/search")} className="nav-action"><GalleryIcon name="search"/></NavigationLink>
         <NavigationLink href="/account" aria-label="Account" title="Account" aria-current={current("/account")} className="nav-action"><GalleryIcon name="account"/></NavigationLink>
+        <InboxBell/>
         <div className="hidden min-[440px]:block"><ThemeToggle iconOnly/></div>
         <CartLink current={pathname === "/cart"}/>
         <details suppressHydrationWarning ref={menu} key={pathname} className="relative lg:hidden" onKeyDown={onMenuKeyDown}>
