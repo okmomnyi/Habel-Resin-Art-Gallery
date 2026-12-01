@@ -33,6 +33,12 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
         </div>
       </div>
     </section>
+    <section className="mx-auto max-w-[1440px] border-t border-border px-5 py-10 sm:px-8 md:px-12 lg:px-16">
+      <h2 className="font-serif text-3xl">Verified buyer reviews</h2>
+      {product.reviews.length ? <ul className="mt-4 divide-y divide-border">{product.reviews.map((r, i) => <li key={i} className="py-3">
+        <p className="font-semibold">{r.rating} out of 5 <span className="text-sm font-normal text-muted"> · Verified purchase</span></p>
+        {r.comment && <p className="mt-1 whitespace-pre-wrap break-words">{r.comment}</p>}</li>)}</ul> : <p className="mt-3 text-gallery-secondary">No published reviews yet.</p>}
+    </section>
     {!!related.length && <section className="mx-auto max-w-[1440px] px-5 py-16 sm:px-8 md:px-12 md:py-24 lg:px-16"><h2 className="mb-8 font-[family-name:var(--font-display)] text-4xl text-charcoal">You may also like</h2><div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 md:gap-x-6">{related.map((item) => <Link key={item.id} href={`/shop/${item.slug}`} className="group"><div className="relative aspect-[4/5] overflow-hidden bg-mat">{item.imageUrl ? <Image src={item.imageUrl} alt={item.imageAlt || item.name} fill unoptimized sizes="(max-width: 768px) 50vw, 33vw" className="object-cover transition group-hover:scale-[1.025]"/> : <ArtworkPlaceholder className="h-full transition group-hover:scale-[1.025]"/>}</div><h3 className="mt-4 font-[family-name:var(--font-display)] text-2xl text-charcoal">{item.name}</h3><p className="mt-1 text-sm text-gallery-copy">{item.price}</p></Link>)}</div></section>}
   </>;
 }

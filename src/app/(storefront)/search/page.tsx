@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { ProductCard } from "@/components/storefront/ProductCard";
-import { getPublicProducts } from "@/modules/catalog/storefront";
+import { getPublicProductPage } from "@/modules/catalog/storefront";
+import { readPage } from "@/modules/catalog/filters";
+import { CataloguePages } from "@/components/storefront/CataloguePages";
 
 export const metadata = { title: "Search artwork" };
 
-export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
-  const { q } = await searchParams;
+export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string | string[]; page?: string | string[] }> }) {
+  const { q, page: requested } = await searchParams;
   const query = (Array.isArray(q) ? q[0] : q)?.trim().slice(0, 80) ?? "";
-  const results = query ? await getPublicProducts({ query }) : [];
+  const { products: results, page, pages } = query ? await getPublicProductPage({ query }, readPage(requested)) : { products: [], page: 1, pages: 1 };
   return <section className="mx-auto min-h-[65vh] max-w-6xl px-5 py-12 sm:px-8">
     <p className="gallery-kicker">Find a piece</p>
     <h1 className="mt-3 font-serif text-5xl font-semibold">Search artwork</h1>
@@ -22,5 +24,6 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       {results.length ? <div className="grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">{results.map(product => <ProductCard key={product.id} product={product}/>)}</div>
         : <p>Try a different spelling or <Link className="gallery-link" href="/collections">browse the collections</Link>.</p>}
     </> : <p className="text-gallery-copy">Search the catalogue, or <Link href="/collections" className="gallery-link">browse by collection</Link>.</p>}
+    <CataloguePages path="/search" filters={{ query }} page={page} pages={pages}/>
   </section>;
 }

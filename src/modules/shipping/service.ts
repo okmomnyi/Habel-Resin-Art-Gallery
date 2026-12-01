@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient, ShipmentStatus } from "@/generated/prisma";
 import { parseKes } from "../orders/money";
 import { ManualShipmentRecord } from "./contracts";
+import { queueCommerceMail } from "@/modules/communications/commerce-mail";
 
 const transitions: Record<ShipmentStatus, readonly ShipmentStatus[]> = {
   PENDING: ["READY_FOR_DISPATCH", "BOOKED", "CANCELLED"],
@@ -33,7 +34,7 @@ export async function recordManualShipmentInTransaction(tx: Prisma.TransactionCl
   const trackingUrl = safeHttpUrl(input.record.trackingUrl);
   const proofOfDeliveryUrl = safeHttpUrl(input.record.proofOfDeliveryUrl);
   const status = input.record.status as ShipmentStatus;
-  const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, status: true } });
+  const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, status: true, userId: true } });
   if (!order) throw new Error("ORDER_NOT_FOUND");
   const shipment = input.shipmentId ? await tx.shipment.findFirst({ where: { id: input.shipmentId, orderId: order.id } }) : null;
   if (input.shipmentId && !shipment) throw new Error("SHIPMENT_NOT_FOUND");
@@ -47,10 +48,15 @@ export async function recordManualShipmentInTransaction(tx: Prisma.TransactionCl
   const saved = shipment
     ? await tx.shipment.update({ where: { id: shipment.id }, data })
     : await tx.shipment.create({ data: { orderId: order.id, ...data } });
-  await tx.auditLog.create({ data: {
+  const audit = await tx.auditLog.create({ data: {
     actorId: input.actorId, action: shipment ? "SHIPMENT_UPDATED" : "SHIPMENT_CREATED", entityType: "Shipment", entityId: saved.id,
     beforeData: shipment ? { status: shipment.status, trackingNumber: shipment.trackingNumber } : Prisma.JsonNull,
     afterData: { status: saved.status, courierName: saved.courierName, trackingNumber: saved.trackingNumber },
   } });
+  if (shipment?.status !== saved.status || shipment.trackingNumber !== saved.trackingNumber || shipment.trackingUrl !== saved.trackingUrl) {
+    const event = saved.status === "DISPATCHED" ? "dispatch" : saved.status === "DELIVERED" ? "delivered" : "tracking";
+    await queueCommerceMail(tx, `${event}:${audit.id}`, order.userId, order.id, { shipmentId: saved.id, status: saved.status, title: "Shipment update",
+      message: `The studio recorded shipment status: ${saved.status.toLowerCase().replaceAll("_", " ")}. Check the order for the current tracking details.` });
+  }
   return saved;
 }

@@ -88,10 +88,11 @@ async function Overview({ userId, filters }: { userId: string; filters: CatalogF
 
 async function Profile({ actor }: { actor: Actor }) {
   const [account, addresses] = await Promise.all([getAccount(), listAddresses(actor)]);
-  const subscription = await prisma.newsletterSubscription.findUnique({ where: { email: account.email }, select: { unsubscribedAt: true } });
+  const subscription = await prisma.newsletterSubscription.findUnique({   where: { email: account.email }, select: { unsubscribedAt: true, syncDueAt: true } });
   return <div className="max-w-3xl space-y-4">
     <AccountPanel account={{ name: account.name, email: account.email, phone: account.phone, verified: Boolean(account.emailVerifiedAt) }} addresses={addresses}/>
-    <MarketingPreferences initialSubscribed={Boolean(subscription && !subscription.unsubscribedAt)}/>
+    <div id="studio-notes">{account.emailVerifiedAt ?     <MarketingPreferences initialSubscribed={Boolean(subscription && !subscription.unsubscribedAt)} initialPending={!!subscription?.syncDueAt}/> :
+      <p className="text-sm text-muted">Verify your email address to manage studio notes.</p>}</div>
   </div>;
 }
 

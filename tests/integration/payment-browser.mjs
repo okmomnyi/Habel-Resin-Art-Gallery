@@ -39,7 +39,7 @@ export async function checkPaymentBrowser({ base, origin, customer, productId, c
     assert.equal((await callback(ref)).status, 200);
     await page.getByRole("heading", { name: "Payment confirmed" }).waitFor();
     await page.getByRole("link", { name: "View order", exact: true }).click();
-    const emails = async () => (await readFile(join(temp, "mail.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line)).filter(m => m.subject.includes(order.orderNumber));
+    const emails = async () => (await readFile(join(temp, "mail.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line))    .filter(m => m.subject === `Payment receipt · ${order.orderNumber}`);
     await until(async () => (await emails()).length === 1);
     const downloaded = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download payment receipt (PDF)" }).click();

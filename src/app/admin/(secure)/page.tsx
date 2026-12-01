@@ -6,7 +6,7 @@ function money(value: string) { return new Intl.NumberFormat("en-KE", { style: "
 export default async function AdminOverviewPage() {
   await requireAdminPageActor();
   const data = await dashboardOverview();
-  const cards = [["Sales today", money(data.revenue.today)], ["Sales this month", money(data.revenue.month)], ["All recorded sales", money(data.revenue.allTime)], ["Orders awaiting action", String(data.counts.pendingOrders + data.counts.awaitingDispatch)], ["Custom requests", String(data.counts.customRequests)], ["Low stock", String(data.lowStock.length)]];
+  const cards = [["Sales today", money(data.revenue.today)], ["Sales this month", money(data.revenue.month)], ["All recorded sales", money(data.revenue.allTime)], ["Orders awaiting action", String(data.counts.pendingOrders + data.counts.awaitingDispatch)], ["Custom requests", String(data.counts.customRequests)], ["Low stock",   String(data.counts.lowStock)]];
   return <div>
     <p className="text-[10px] uppercase tracking-[0.2em] text-sage">Studio overview</p><h1 className="mt-2 font-serif text-4xl">Good day</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-muted">A clear view of paid online orders, recorded in-person sales, and work that needs attention.</p>
     <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{cards.map(([label, value]) => <section key={label} className="border border-border bg-surface p-5"><p className="text-[10px] uppercase tracking-[0.15em] text-muted">{label}</p><p className="mt-3 font-serif text-3xl">{value}</p></section>)}</div>

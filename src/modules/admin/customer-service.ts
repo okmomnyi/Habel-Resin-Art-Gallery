@@ -16,14 +16,15 @@ export async function listAdminCustomers(query?: string) {
     select: {
       id: true, name: true, email: true, phone: true, emailVerifiedAt: true, createdAt: true,
       _count: { select: { orders: true } },
-      consentRecords: { where: { consentType: "MARKETING" }, orderBy: { createdAt: "desc" }, take: 1, select: { granted: true, withdrawnAt: true, createdAt: true } },
+      consentRecords: { where: { consentType: "MARKETING", granted: true, withdrawnAt: null, newsletterSubscription: { is: { unsubscribedAt: null } } },
+        take: 1, select: { email: true } },
     },
     orderBy: { createdAt: "desc" }, take: 200,
   }).then((customers) => customers.map((customer) => ({
     id: customer.id, name: customer.name, email: customer.email, phone: customer.phone,
     emailVerified: Boolean(customer.emailVerifiedAt), joinedAt: customer.createdAt,
     orderCount: customer._count.orders,
-    marketingConsent: customer.consentRecords[0]?.granted && !customer.consentRecords[0]?.withdrawnAt,
+    marketingConsent: !!customer.emailVerifiedAt && customer.consentRecords.some(c => c.email === customer.email),
   })));
 }
 

@@ -58,15 +58,24 @@ export async function setAdminCouponActive(actorId: string, id: string, isActive
 
 export async function dashboardOverview(now = new Date()) {
   await requireAdminActor();
-  const today = new Date(now); today.setHours(0, 0, 0, 0);
-  const month = new Date(now.getFullYear(), now.getMonth(), 1);
+  const eastAfricaOffset = 3 * 3_600_000;
+  const local = new Date(now.getTime() + eastAfricaOffset);
+  const start = (day: number) => new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), day) - eastAfricaOffset);
+  const today = start(local.getUTCDate()), month = start(1);
+  const netSales = async (from?: Date) => {
+    const where: Prisma.OrderWhereInput = { paidAt: { gte: from, lte: now }, paymentStatus: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED", "REFUNDED"] },
+      payments: { none: { refunds: { some: { idempotencyKey: { startsWith: "late-payment:" } } } } } };
+    const [orders, refunds] = await prisma.$transaction([
+      prisma.order.aggregate({ where, _sum: { totalAmount: true }, _count: true }),
+      prisma.refund.aggregate({ where: { status: { in: ["MANUAL_RECORDED", "SUCCEEDED"] }, payment: { order: where } }, _sum: { amount: true } }),
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    return { total: (orders._sum.totalAmount ?? new Prisma.Decimal(0)).minus(refunds._sum.amount ?? 0), count: orders._count };
+  };
   const [paidAll, paidToday, paidMonth, externalAll, externalToday, externalMonth, pendingOrders, dispatchOrders, customRequests, recentOrders, recentExternal, inventory] = await Promise.all([
-    prisma.order.aggregate({ where: { paymentStatus: PaymentStatus.SUCCEEDED }, _sum: { totalAmount: true }, _count: true }),
-    prisma.order.aggregate({ where: { paymentStatus: PaymentStatus.SUCCEEDED, paidAt: { gte: today } }, _sum: { totalAmount: true }, _count: true }),
-    prisma.order.aggregate({ where: { paymentStatus: PaymentStatus.SUCCEEDED, paidAt: { gte: month } }, _sum: { totalAmount: true }, _count: true }),
-    prisma.externalSale.aggregate({ _sum: { sellingPriceTotal: true }, _count: true }),
-    prisma.externalSale.aggregate({ where: { soldAt: { gte: today } }, _sum: { sellingPriceTotal: true }, _count: true }),
-    prisma.externalSale.aggregate({ where: { soldAt: { gte: month } }, _sum: { sellingPriceTotal: true }, _count: true }),
+    netSales(), netSales(today), netSales(month),
+    prisma.externalSale.aggregate({ where: { soldAt: { lte: now } }, _sum: { sellingPriceTotal: true }, _count: true }),
+    prisma.externalSale.aggregate({ where: { soldAt: { gte: today, lte: now } }, _sum: { sellingPriceTotal: true }, _count: true }),
+    prisma.externalSale.aggregate({ where: { soldAt: { gte: month, lte: now } }, _sum: { sellingPriceTotal: true }, _count: true }),
     prisma.order.count({ where: { status: OrderStatus.PENDING_PAYMENT } }),
     prisma.order.count({ where: { status: { in: [OrderStatus.READY_FOR_DISPATCH, OrderStatus.CONFIRMED, OrderStatus.PROCESSING] } } }),
     prisma.customRequest.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW", "NEEDS_INFORMATION"] } } }),
@@ -74,18 +83,18 @@ export async function dashboardOverview(now = new Date()) {
     prisma.externalSale.findMany({ take: 6, orderBy: { soldAt: "desc" }, select: { id: true, saleReference: true, channel: true, sellingPriceTotal: true, soldAt: true } }),
     prisma.inventory.findMany({ select: { id: true, quantityOnHand: true, quantityReserved: true, lowStockThreshold: true, product: { select: { name: true, sku: true } }, variant: { select: { name: true, sku: true } } } }),
   ]);
-  const lowStock = inventory.filter((row) => row.quantityOnHand - row.quantityReserved <= row.lowStockThreshold).slice(0, 8);
+  const lowStock = inventory.filter((row) => row.quantityOnHand - row.quantityReserved <= row.lowStockThreshold);
   const recent = [
     ...recentOrders.map((row) => ({ kind: "ORDER" as const, id: row.id, ref: row.orderNumber, amount: row.totalAmount.toFixed(2), status: row.status, date: row.createdAt, label: row.user.name })),
     ...recentExternal.map((row) => ({ kind: "EXTERNAL_SALE" as const, id: row.id, ref: row.saleReference, amount: row.sellingPriceTotal.toFixed(2), status: row.channel, date: row.soldAt, label: row.channel })),
   ].sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, 8);
-  const webRevenue = (paidAll._sum.totalAmount ?? new Prisma.Decimal(0)).plus(externalAll._sum.sellingPriceTotal ?? 0);
-  const todayRevenue = (paidToday._sum.totalAmount ?? new Prisma.Decimal(0)).plus(externalToday._sum.sellingPriceTotal ?? 0);
-  const monthRevenue = (paidMonth._sum.totalAmount ?? new Prisma.Decimal(0)).plus(externalMonth._sum.sellingPriceTotal ?? 0);
+  const webRevenue = paidAll.total.plus(externalAll._sum.sellingPriceTotal ?? 0);
+  const todayRevenue = paidToday.total.plus(externalToday._sum.sellingPriceTotal ?? 0);
+  const monthRevenue = paidMonth.total.plus(externalMonth._sum.sellingPriceTotal ?? 0);
   return {
-    revenue: { allTime: webRevenue.toFixed(2), today: todayRevenue.toFixed(2), month: monthRevenue.toFixed(2), definition: "Paid online order totals by paidAt plus recorded external sale totals by soldAt; no unpaid orders included." },
-    counts: { paidOrders: paidAll._count, externalSales: externalAll._count, pendingOrders, awaitingDispatch: dispatchOrders, customRequests: customRequests },
-    lowStock: lowStock.map((row) => ({ name: row.variant?.name ?? row.product?.name ?? "Archived item", sku: row.variant?.sku ?? row.product?.sku ?? "", available: row.quantityOnHand - row.quantityReserved, threshold: row.lowStockThreshold })),
+    revenue: { allTime: webRevenue.toFixed(2), today: todayRevenue.toFixed(2), month: monthRevenue.toFixed(2), definition: "Kenya time (UTC+3). Online sales are grouped by payment date, net of recorded refunds. Late payments awaiting return are not sales. External sales use their sale date." },
+    counts: { paidOrders: paidAll.count, externalSales: externalAll._count, pendingOrders, awaitingDispatch: dispatchOrders, customRequests, lowStock: lowStock.length },
+    lowStock: lowStock.slice(0, 8).map((row) => ({ name: row.variant?.name ?? row.product?.name ?? "Archived item", sku: row.variant?.sku ?? row.product?.sku ?? "", available: row.quantityOnHand - row.quantityReserved, threshold: row.lowStockThreshold })),
     recent,
   };
 }
@@ -221,7 +230,9 @@ export async function updateAdminOrderStatus(actorId: string, id: string, next: 
       await tx.couponRedemption.deleteMany({ where: { orderId: id } });
       await tx.shipment.updateMany({ where: { orderId: id, status: { in: ["PENDING", "READY_FOR_DISPATCH"] } }, data: { status: "CANCELLED" } });
     }
-    await tx.orderStatusHistory.create({ data: { orderId: id, oldStatus: order.status, newStatus: next, changedById: actorId, note } });
+    const history = await tx.orderStatusHistory.create({ data: { orderId: id, oldStatus: order.status, newStatus: next, changedById: actorId, note } });
+    if (next === "DISPATCHED" || next === "DELIVERED") await queueCommerceMail(tx, `${next === "DISPATCHED" ? "dispatch" : "delivered"}:${history.id}`, order.userId, id,
+      { orderStatus: next, title: next === "DISPATCHED" ? "Artwork dispatched" : "Artwork marked delivered", message: `Order ${order.orderNumber} was marked ${next.toLowerCase()}. Check your account for details.` });
     await tx.auditLog.create({ data: { actorId, action: "ORDER_STATUS_CHANGED", entityType: "Order", entityId: id, beforeData: { status: order.status }, afterData: { status: next, note } } });
     return tx.order.findUniqueOrThrow({ where: { id } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -352,6 +363,7 @@ export async function createCustomRequest(customerId: string, input: {
   const request = await withPhotos("commission", photos, attachments => prisma.$transaction(async tx => {
     const record = await tx.customRequest.create({ data: { userId: customerId, artworkType: input.artworkType, description: input.description, preferredDimensions: input.preferredDimensions, preferredColours: input.preferredColours, budgetMin: input.budgetMin ? formatKes(parseKes(input.budgetMin)) : null, budgetMax: input.budgetMax ? formatKes(parseKes(input.budgetMax)) : null, deliveryLocation: input.deliveryLocation, additionalNotes: input.additionalNotes, attachments: { create: attachments } } });
     await queueCommerceMail(tx, `art-received:${record.id}`, customerId);
+    await queueCommerceMail(tx, `studio-art:${record.id}`);
     return record;
   }));
   return { ...request, emailDelivery: await attemptCommerceMail(`art-received:${request.id}`) };
@@ -368,6 +380,7 @@ export async function createCustomerReturn(customerId: string, input: { orderId:
     if (!order) throw new Error("ORDER_NOT_FOUND");
     if (order.status !== OrderStatus.DELIVERED) throw new Error("RETURN_REQUIRES_DELIVERED_ORDER");
     const request = await tx.returnRequest.create({ data: { orderId: order.id, userId: customerId, reason: input.reason, description: input.description, attachments: { create: attachments } } });
+    await queueCommerceMail(tx, `return-open:${request.id}`, customerId, order.id, { title: "Return request received", message: `Your return reference is ${request.trackingNumber}. The studio will review your report. A request does not automatically approve a refund.` });
     await tx.auditLog.create({ data: { actorId: customerId, action: "CUSTOMER_RETURN_REQUESTED", entityType: "ReturnRequest", entityId: request.id, afterData: { orderNumber: order.orderNumber, reason: request.reason } } });
     return request;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
@@ -405,7 +418,9 @@ export async function resolveAdminReturn(actorId: string, id: string, input: { s
       refundAmount: input.refundAmount ? formatKes(parseKes(input.refundAmount)) : undefined,
       resolvedAt: next === ReturnStatus.REFUND_RECORDED || next === ReturnStatus.RESOLVED ? new Date() : null,
     } });
-    await tx.auditLog.create({ data: { actorId, action: "RETURN_REQUEST_RESOLVED", entityType: "ReturnRequest", entityId: id, beforeData: { status: current.status }, afterData: { status: next, decision: input.decision ?? null, resolution: input.resolution ?? null, refundAmount: input.refundAmount ?? null, providerRefundExecuted: false } } });
+    const audit = await tx.auditLog.create({ data: { actorId, action: "RETURN_REQUEST_RESOLVED", entityType: "ReturnRequest", entityId: id, beforeData: { status: current.status }, afterData: { status: next, decision: input.decision ?? null, resolution: input.resolution ?? null, refundAmount: input.refundAmount ?? null, providerRefundExecuted: false } } });
+    if (next !== "REFUND_RECORDED") await queueCommerceMail(tx, `return-update:${audit.id}`, current.userId, orderId, {
+      returnId: id, status: next, title: "Return request update", message: `The studio marked ${current.trackingNumber} as ${next.toLowerCase().replaceAll("_", " ")}. Your account shows the studio's response.` });
     return updated;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }

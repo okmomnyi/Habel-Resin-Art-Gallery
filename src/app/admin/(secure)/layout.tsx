@@ -3,7 +3,7 @@ import { AdminNavigation } from "@/components/admin/AdminNavigation";
 import { requireAdminPageActor } from "@/modules/admin/auth";
 import { isStudioOwner } from "@/modules/identity/admin-invitation-policy";
 
-const links = [["Overview", "/admin"], ["Products", "/admin/products"], ["Collections", "/admin/categories"], ["Promotions", "/admin/promotions"], ["Orders", "/admin/orders"], ["Delivery", "/admin/shipping"], ["Customers", "/admin/customers"], ["Privacy requests", "/admin/privacy-requests"], ["External sales", "/admin/external-sales"], ["Custom artwork", "/admin/custom-requests"], ["Returns", "/admin/returns"], ["Team", "/admin/team"]] as const;
+const links = [["Overview", "/admin"], ["Products", "/admin/products"], ["Collections", "/admin/categories"], ["Promotions", "/admin/promotions"], ["Orders", "/admin/orders"], ["Delivery", "/admin/shipping"], ["Customers", "/admin/customers"], ["Privacy requests", "/admin/privacy-requests"], ["External sales", "/admin/external-sales"], ["Custom artwork", "/admin/custom-requests"], ["Returns", "/admin/returns"], ["Reviews", "/admin/reviews"], ["Activity history", "/admin/history"], ["Team", "/admin/team"]] as const;
 
 export default async function AdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const actor = await requireAdminPageActor();

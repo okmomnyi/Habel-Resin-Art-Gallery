@@ -9,7 +9,7 @@ export function CatalogControls({ action, filters, categories }: {
   action: "/account" | "/shop"; filters: CatalogFilters; categories: { slug: string; name: string }[];
 }) {
   const panel = useId();
-  const count = Number(Boolean(filters.category)) + Number(Boolean(filters.availability)) + Number(Boolean(filters.sort && filters.sort !== "newest"));
+  const count = Number(Boolean(filters.category)) + Number(Boolean(filters.availability)) + Number(Boolean(filters.sort && filters.sort !== "newest")) + Number(Boolean(filters.minPrice || filters.maxPrice));
   const [open, setOpen] = useState(count > 0);
   const field = "mt-1 block h-11 w-full rounded border border-frame bg-surface px-2 text-sm font-normal";
   return <form method="get" action={action} role="search" aria-label="Search and filter artwork" className="mb-5 rounded-lg border border-border bg-surface p-3">
@@ -29,8 +29,11 @@ export function CatalogControls({ action, filters, categories }: {
         <label className="min-w-0">Collection<select name="category" defaultValue={filters.category ?? ""} className={field}><option value="">All collections</option>{categories.map(c => <option value={c.slug} key={c.slug}>{c.name}</option>)}</select></label>
         <label className="min-w-0">Availability<select name="availability" defaultValue={filters.availability ?? ""} className={field}><option value="">All pieces</option><option value="in-stock">In stock now</option><option value="ready">Ready-made</option><option value="made-to-order">Made to order</option></select></label>
         <label className="min-w-0">Sort by<select name="sort" defaultValue={filters.sort ?? "newest"} className={field}><option value="newest">Newest</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option></select></label>
+        <label className="min-w-0">Minimum price (KES)<input type="number" min="0" step="0.01" name="minPrice" defaultValue={filters.minPrice} className={field}/></label>
+        <label className="min-w-0">Maximum price (KES)<input type="number" min="0" step="0.01" name="maxPrice" defaultValue={filters.maxPrice} className={field}/></label>
         <button className="min-h-11 rounded border border-gallery-secondary px-3">Apply filters</button>
       </div>
+      {filters.priceError && <p role="alert" className="mt-2 text-sm text-status-error">{filters.priceError}</p>}
     </div>
   </form>;
 }

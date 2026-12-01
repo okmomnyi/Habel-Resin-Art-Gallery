@@ -11,15 +11,16 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   const receipt = await get(receiptPath(replacement.id), loser);
   assert.equal(receipt.status, 200); assert.equal(receipt.headers.get("content-type"), "application/pdf");
   const bytes = Buffer.from(await receipt.arrayBuffer()); assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
-  const matches = (await mails()).filter(m => m.subject.includes(replacement.orderNumber));
+  const isReceipt = m => m.subject === `Payment receipt · ${replacement.orderNumber}`;
+  const matches = (await mails()).filter(isReceipt);
   assert.equal(matches.length, 1); assert.deepEqual(Buffer.from(matches[0].attachment[0].content, "base64"), bytes);
   assert.equal((await get(receiptPath(replacement.id), winner)).status, 404);
   assert.equal((await one("select count(*)::int as n from notification_logs where order_id=$1 and notification_type='PAYMENT_CONFIRMATION'", [abandoned.id])).n,0);
   assert.equal((await get(receiptPath(abandoned.id), loser)).status, 404);
   assert((await mails()).find(m => m.subject.includes(order.orderNumber)).htmlContent.includes("will not be dispatched"));
-  const archived = await one("select id from notification_logs where order_id=$1 and provider='commerce-brevo'", [replacement.id]);
+  const archived = await one("select id from notification_logs where order_id=$1 and notification_type='PAYMENT_CONFIRMATION'", [replacement.id]);
   const encrypted = await readFile(join(temp, archived.id + ".bin")); assert(!encrypted.includes(bytes.subarray(0, 8)));
-  await expect(callback(paidRef), 200); assert.equal((await mails()).filter(m => m.subject.includes(replacement.orderNumber)).length, 1);
+  await expect(callback(paidRef), 200); assert.equal((await mails()).filter(isReceipt).length, 1);
 
   const photo = await sharp({ create: { width: 2400, height: 900, channels: 3, background: "blue" } }).png().toBuffer();
   function form(input, data = photo) {
@@ -35,7 +36,7 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   await rm(join(temp, "mail-offline"));
   await client.query("update notification_logs set next_attempt_at=timestamp '2000-01-01' where idempotency_key=$1", [`art-received:${commission.id}`]);
   await Promise.all([expect(cron(),200),expect(cron(),200)]);
-  const received = (await mails()).filter(m => m.subject.includes(commission.trackingNumber));
+  const received = (await mails()).filter(m => m.subject.startsWith("We received your custom artwork request") && m.subject.includes(commission.trackingNumber));
   assert.equal(received.length,1); assert(received[0].htmlContent.includes(`tracking=${commission.trackingNumber}`));
   const img = await one("select id,file_url,storage_key from custom_attachments where custom_request_id=$1", [commission.id]);
   const normalized = await get(img.file_url, loser); assert.equal(normalized.status,200); assert.equal(normalized.headers.get("cache-control"),"private, no-store");
@@ -71,6 +72,20 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   assert.equal((await get(img.file_url,admin)).status,200);
   const patch = (path, body, actor = admin) => fetch(base + path, { method: "PATCH", headers: { origin, cookie: actor.cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
   const staffNote = "Fixture internal handling note";
+  const { checkHandover } = await import("./core-handover.mjs");
+  await checkHandover({ base, origin, admin, customer: loser, get, post, cron, one, client, expect, secret, temp });
+  const totals = async () => (await expect(get("/api/admin/overview", admin), 200)).revenue;
+  assert.equal((await totals()).allTime, "5.00", "Only the timely payment is revenue");
+  const { paid } = await one("select paid_at::text as paid from orders where id=$1", [replacement.id]);
+  const { boundary } = await one("select (date_trunc('day',now() at time zone 'Africa/Nairobi')-interval '3 hours')::text as boundary");
+  await client.query("update orders set paid_at=$1::timestamp-interval '1 millisecond' where id=$2", [boundary, replacement.id]);
+  assert.equal((await totals()).today, "0.00");
+  await client.query("update orders set paid_at=$1::timestamp where id=$2", [boundary, replacement.id]);
+  assert.equal((await totals()).today, "5.00");
+  await client.query("update orders set paid_at=$1::timestamp where id=$2", [paid, replacement.id]);
+  assert(!(await (await get("/admin/orders?q=NO-MATCH-FIXTURE", admin)).text()).includes(replacement.orderNumber));
+  assert((await (await get(`/admin/orders?q=${replacement.orderNumber}&status=CONFIRMED`, admin)).text()).includes(replacement.orderNumber));
+  assert((await (await get("/admin/history?view=stock", admin)).text()).includes("RESERVATION"));
   await expect(patch(`/api/admin/orders/${replacement.id}`, { status: "PROCESSING", note: staffNote }), 200);
   assert((await (await get(`/admin/orders/${replacement.id}`, admin)).text()).includes(staffNote));
   assert(!(await (await get(`/account/orders/${replacement.orderNumber}`, loser)).text()).includes(staffNote));
@@ -146,7 +161,29 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
 
   const returnsPath=`/api/orders/${replacement.id}/returns`, report={orderId:replacement.id,reason:"DAMAGED_DELIVERY",description:"The panel arrived with a chipped edge."};
   await expect(upload(returnsPath,form(report),loser),409);
-  await client.query("update orders set status='DELIVERED' where id=$1",[replacement.id]);
+  const item = await one("select p.id,p.slug from order_items oi join products p on oi.product_id=p.id where oi.order_id=$1", [replacement.id]);
+  const review = { orderId: replacement.id, productId: item.id, rating: 4, comment: "Verified fixture buyer comment." };
+  await expect(post("/api/account/reviews", review, loser), 403);
+  await expect(patch(`/api/admin/orders/${replacement.id}`, { status: "READY_FOR_DISPATCH" }), 200);
+  const shipments = `/api/admin/orders/${replacement.id}/shipments`;
+  const shipment = { courierName: "Fixture courier", deliveryCost: "0", trackingNumber: "FIXTURE-TRACK" };
+  const dispatched = await expect(post(shipments, { ...shipment, status: "DISPATCHED" }, admin), 201);
+  await expect(cron(), 200);
+  await expect(post(shipments, { ...shipment, shipmentId: dispatched.id, status: "DELIVERED" }, admin), 201);
+  await expect(cron(), 200);
+  for (const kind of ["DISPATCH_CONFIRMATION", "DELIVERY_CONFIRMATION"]) {
+    assert.equal((await one("select count(*)::int as n from notification_logs where order_id=$1 and notification_type=$2 and status='SENT'", [replacement.id, kind])).n, 1);
+  }
+  await expect(post("/api/account/reviews", review, winner), 403);
+  await expect(post("/api/account/reviews", { ...review, rating: 6 }, loser), 400);
+  await expect(post("/api/account/reviews", review, loser), 201);
+  await expect(post("/api/account/reviews", review, loser), 409);
+  assert(!(await (await get(`/shop/${item.slug}`)).text()).includes(review.comment));
+  const moderation = `/api/admin/reviews/${(await one("select id from reviews where order_id=$1", [replacement.id])).id}`;
+  await expect(patch(moderation, { approved: true }, loser), 403);
+  await expect(patch(moderation, { approved: true }), 200);
+  assert((await (await get(`/shop/${item.slug}`)).text()).includes(review.comment));
+  assert((await (await get("/admin/history", admin)).text()).includes("REVIEW APPROVED"));
   await expect(upload(returnsPath,form(report),winner),404);
   const returned=await expect(upload(returnsPath,form(report),loser),201);
   assert.match(returned.trackingNumber,/^RET-\d+$/);
@@ -159,6 +196,7 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   const results = await Promise.all(cases.map((path, i) => patch(path, partial(i))));
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
   const first = results.findIndex(r => r.ok), second = 1 - first;
+  assert.equal((await totals()).allTime, "2.00", "Partial refund leaves the remaining sale value");
   assert((await (await get(`/account/orders/payment-return?orderId=${replacement.id}`, loser)).text()).includes("Payment partially refunded"));
   await expect(patch(cases[first], partial(first)), 200);
   await expect(patch(cases[first], { ...partial(first), refundAmount: "2.00" }), 409);
@@ -166,6 +204,13 @@ export async function checkCustomerDocuments({ base, origin, temp, client, one, 
   await expect(patch(cases[second], { ...partial(second), refundAmount: "2.00" }), 200);
   assert.equal((await one("select sum(r.amount)::text as paid_back from refunds r join payments p on r.payment_id=p.id where p.order_id=$1", [replacement.id])).paid_back, "5.00");
   assert.equal((await one("select payment_status from orders where id=$1", [replacement.id])).payment_status, "REFUNDED");
+  assert.equal((await totals()).allTime, "0.00");
+  await expect(cron(), 200); await expect(cron(), 200);
+  const notices = await mails();
+  assert.equal(notices.filter(m => m.subject === `Paid studio order · ${replacement.orderNumber}` && m.to[0].email === "alerts@example.invalid").length, 1);
+  assert.equal(notices.filter(m => m.subject === `New commission · ${commission.trackingNumber}` && m.to[0].email === "alerts@example.invalid").length, 1);
+  assert.equal(notices.filter(m => m.subject === `Refund recorded · ${replacement.orderNumber}`).length, 2);
+  assert.equal(notices.filter(m => m.subject === `Return request received · ${replacement.orderNumber}`).length, 2);
   assert.equal((await expect(get(`/api/admin/orders/${replacement.id}`, admin), 200)).id, replacement.id);
   assert((await expect(get("/api/admin/custom-requests", admin), 200)).some(r => r.trackingNumber === commission.trackingNumber));
   assert((await expect(get("/api/admin/returns", admin), 200)).some(r => r.trackingNumber === returned.trackingNumber));

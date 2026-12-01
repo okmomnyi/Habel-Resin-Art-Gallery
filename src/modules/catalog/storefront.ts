@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@/generated/prisma";
 import type { StoreCollection, StoreProduct } from "@/components/storefront/types";
 import type { CatalogFilters } from "./filters";
 import { cache } from "react";
@@ -36,12 +37,11 @@ function toStoreProduct(product: {
 }
 
 /** Public product reads are always scoped to published and non-deleted records. */
-export async function getPublicProducts(filters: CatalogFilters = {}, take = 48): Promise<StoreProduct[]> {
-  await refreshCatalogStock();
-  const products = await prisma.product.findMany({
-    where: {
+function publicWhere(filters: CatalogFilters): Prisma.ProductWhereInput {
+  return {
       isPublished: true,
       deletedAt: null,
+      ...(filters.priceError ? { id: { in: [] } } : { price: { gte: filters.minPrice, lte: filters.maxPrice } }),
       ...(filters.category ? { category: { slug: filters.category, isActive: true } } : {}),
       ...(filters.availability === "ready" ? { productType: "READY_MADE" } : {}),
       ...(filters.availability === "made-to-order" ? { productType: "MADE_TO_ORDER" } : {}),
@@ -57,12 +57,27 @@ export async function getPublicProducts(filters: CatalogFilters = {}, take = 48)
         { description: { contains: filters.query, mode: "insensitive" } },
         { materials: { contains: filters.query, mode: "insensitive" } },
       ] } : {}),
-    },
+  };
+}
+
+export async function getPublicProducts(filters: CatalogFilters = {}, take = 48, skip = 0): Promise<StoreProduct[]> {
+  await refreshCatalogStock();
+  const products = await prisma.product.findMany({
+    where: publicWhere(filters),
     include: { category: { select: { name: true } }, images: true, inventory: { where: { variantId: null }, take: 1 } },
-    orderBy: filters.sort === "price-asc" ? { price: "asc" } : filters.sort === "price-desc" ? { price: "desc" } : { createdAt: "desc" },
-    take,
+    orderBy: [filters.sort === "price-asc" ? { price: "asc" } : filters.sort === "price-desc" ? { price: "desc" } : { createdAt: "desc" }, { id: "asc" }],
+    take, skip,
   });
   return products.map(toStoreProduct);
+}
+
+export async function getPublicProductPage(filters: CatalogFilters, requested: number) {
+  await refreshCatalogStock();
+  const size = 24;
+  const total = await prisma.product.count({ where: publicWhere(filters) });
+  const pages = Math.max(1, Math.ceil(total / size)), page = Math.min(requested, pages);
+  const products = await getPublicProducts(filters, size, (page - 1) * size);
+  return { products, total, page, pages };
 }
 
 export async function getPublicProductsByIds(ids: string[]): Promise<StoreProduct[]> {
@@ -90,11 +105,13 @@ export async function getPublicProductBySlug(slug: string) {
   await refreshCatalogStock();
   const product = await prisma.product.findFirst({
     where: { slug, isPublished: true, deletedAt: null },
-    include: { category: true, images: { orderBy: { displayOrder: "asc" } }, inventory: { where: { variantId: null }, take: 1 } },
+    include: { category: true, images: { orderBy: { displayOrder: "asc" } }, inventory: { where: { variantId: null }, take: 1 },
+      reviews: { where: { isApproved: true }, select: { rating: true, comment: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 20 } },
   });
   if (!product) return null;
   return {
     ...toStoreProduct(product),
+    reviews: product.reviews,
     description: product.description,
     dimensions: product.dimensions,
     materials: product.materials,

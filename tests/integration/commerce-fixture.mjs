@@ -32,6 +32,19 @@ globalThis.fetch = async (input, init) => {
   const url = new URL(input.url ?? input);
   if (url.hostname === "api.brevo.com") {
     const body = init?.body ? await new Response(init.body).json() : await input.clone().json();
+    if (url.pathname.startsWith("/v3/contacts")) {
+      const email = body.email ?? decodeURIComponent(url.pathname.slice("/v3/contacts/".length));
+      if (!email.endsWith("@example.invalid")) throw new Error("Non-fixture contact refused");
+      try { await fs.access(join(dir, "list-offline")); return new Response(null, { status: 503 }); }
+      catch (e) { if (e.code !== "ENOENT") throw e; }
+      if (body.listIds) {
+        try { await fs.access(join(dir, "list-delay")); await fs.writeFile(join(dir, "list-started"), ""); await new Promise(resolve => setTimeout(resolve, 750)); }
+        catch (e) { if (e.code !== "ENOENT") throw e; }
+      }
+      await fs.appendFile(join(dir, "membership.jsonl"), JSON.stringify({ email, ...body }) + "\n");
+      return new Response(null, { status: body.listIds ? 201 : 204 });
+    }
+    if (url.pathname !== "/v3/smtp/email") throw new Error("Unexpected Brevo operation");
     if (!body.to.every(to => to.email.endsWith("@example.invalid"))) throw new Error("Non-fixture recipient refused");
     try { await fs.access(join(dir, "mail-offline")); return new Response(null, { status: 503 }); }
     catch (e) { if (e.code !== "ENOENT") throw e; }

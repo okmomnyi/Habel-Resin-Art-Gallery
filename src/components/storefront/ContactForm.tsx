@@ -1,23 +1,25 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 export function ContactForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
+  const requestId = useRef("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     setBusy(true); setError(""); setSent(false);
     try {
+      if (!requestId.current) requestId.current = crypto.randomUUID();
       const response = await fetch("/api/contact", {
-        method: "POST", headers: { "content-type": "application/json" },
+        method: "POST", headers: { "content-type": "application/json", "idempotency-key": requestId.current },
         body: JSON.stringify(Object.fromEntries(new FormData(form))),
       });
       const result = await response.json() as { data?: { accepted?: boolean }; error?: { message?: string } };
       if (!response.ok || !result.data?.accepted) throw new Error(result.error?.message || "Your message could not be sent. Please try again.");
-      form.reset(); setSent(true);
+      form.reset(); requestId.current = ""; setSent(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Your message could not be sent. Please try again.");
     } finally { setBusy(false); }
@@ -30,6 +32,6 @@ export function ContactForm() {
     <p id="message-hint" className="text-sm font-normal text-gallery-secondary">Please leave out payment details. We’ll use your email to reply to this enquiry.</p>
     <button className="gallery-button justify-self-start" disabled={busy}>{busy ? "Sending…" : "Send message"}</button>
     {error && <p role="alert" className="text-sm text-status-error">{error}</p>}
-    {sent && <p role="status" className="text-gallery-green">Thank you. Your message has been sent to the studio.</p>}
+    {sent && <p role="status" className="text-gallery-green">Thank you. Your enquiry is recorded and queued for the studio.</p>}
   </form>;
 }

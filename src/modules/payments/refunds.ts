@@ -3,13 +3,14 @@ import { PaymentStatus, Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/db";
 import { formatKes, parseKes } from "@/modules/orders/money";
 import { lockOrder } from "./service";
+import { queueCommerceMail } from "@/modules/communications/commerce-mail";
 
 type RefundCase = { kind: "return"; returnId: string; amount: string } | { kind: "late"; refundId: string };
 const completed = (status: string) => status === "MANUAL_RECORDED" || status === "SUCCEEDED";
 
 /** Callers hold the order lock before reading either the return case or the refundable balance. */
 export async function recordManualRefund(tx: Prisma.TransactionClient, actorId: string, orderId: string, reference: string, target: RefundCase) {
-  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, userId: true } });
   const payments = await tx.payment.findMany({ where: { orderId, provider: "MPESA", status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED", "REFUNDED"] } },
     include: { refunds: true }, orderBy: { paidAt: "asc" } });
   const refunds = payments.flatMap(p => p.refunds);
@@ -43,6 +44,7 @@ export async function recordManualRefund(tx: Prisma.TransactionClient, actorId: 
   await tx.orderStatusHistory.create({ data: { orderId, oldStatus: order.status, newStatus: status, changedById: actorId, note: "Manual M-Pesa refund recorded" } });
   await tx.auditLog.create({ data: { actorId, action: "MANUAL_REFUND_RECORDED", entityType: "Refund", entityId: refund.id,
     afterData: { orderId, paymentId: payment.id, amount: formatKes(amount), reference, providerRefundExecuted: false } } });
+  await queueCommerceMail(tx, `refund:${refund.id}`, order.userId, orderId, { title: "Refund recorded", message: `The studio recorded an M-Pesa refund of KSh ${formatKes(amount)}. Contact us with your order number if it does not match your records.` });
   return refund;
 }
 

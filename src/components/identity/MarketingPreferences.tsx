@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 
-export function MarketingPreferences({ initialSubscribed }: { initialSubscribed: boolean }) {
+export function MarketingPreferences({ initialSubscribed, initialPending }: { initialSubscribed: boolean; initialPending: boolean }) {
   const [subscribed, setSubscribed] = useState(initialSubscribed);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialPending ? "Your preference is saved; email-list sync is pending." : "");
   const asyncSave = async (next: boolean) => {
     if (next && !consent) { setMessage("Please check the consent box before subscribing."); return; }
     setBusy(true); setMessage("");

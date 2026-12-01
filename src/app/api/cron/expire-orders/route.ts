@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { expirePendingOrders } from "@/modules/orders/expiration";
 import { retryCommerceMail } from "@/modules/communications/commerce-mail";
 import { retryMpesaConfirmations } from "@/modules/payments/confirmation";
+import { retryMemberships } from "@/modules/communications/marketing";
 
 export async function POST(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -14,8 +15,9 @@ export async function POST(request: Request) {
   try {
     const data = await expirePendingOrders();
     const payments = await retryMpesaConfirmations();
+    const newsletter = await retryMemberships();
     const mail = await retryCommerceMail();
-    return Response.json({ data: { ...data, payments, mail } }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ data: { ...data, payments, mail, newsletter } }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Scheduled maintenance failed", error instanceof Error ? error.message : "unknown error");
     return Response.json({ error: { code: "MAINTENANCE_FAILED", message: "Could not complete order expiry or email retries." } }, { status: 503 });

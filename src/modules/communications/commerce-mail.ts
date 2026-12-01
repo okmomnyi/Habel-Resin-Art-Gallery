@@ -1,5 +1,8 @@
 import "server-only";
-import type { Prisma } from "@/generated/prisma";
+import { Prisma, type NotificationType } from "@/generated/prisma";
+import { z } from "zod";
+import { createNewsletterUnsubscribeToken } from "./newsletter";
+import { contactMessage } from "./contact";
 import { prisma } from "@/lib/db";
 import { studioLetter } from "./letter";
 import { appUrl } from "@/lib/app-url";
@@ -8,18 +11,55 @@ import { postBrevoEmail } from "./brevo";
 import { customOrderInvoice, paymentReceipt } from "./receipts";
 
 const provider = "commerce-brevo";
-type Event = "receipt" | "invoice" | "quote" | "art-received" | "art-declined";
+const types = { receipt: "PAYMENT_CONFIRMATION", invoice: "ORDER_CONFIRMATION", quote: "QUOTATION_NOTIFICATION",
+  "art-received": "CUSTOM_REQUEST_CONFIRMATION", "art-declined": "OTHER", welcome: "OTHER", "studio-order": "ADMIN_NEW_ORDER",
+  "studio-art": "ADMIN_CUSTOM_REQUEST", "failed-payment": "PAYMENT_FAILURE", "return-open": "RETURN_CONFIRMATION",
+  "return-update": "REFUND_UPDATE", refund: "REFUND_UPDATE", dispatch: "DISPATCH_CONFIRMATION", delivered: "DELIVERY_CONFIRMATION",
+  tracking: "TRACKING_UPDATE", "contact-studio": "OTHER", "contact-ack": "OTHER" } as const satisfies Record<string, NotificationType>;
+type Event = keyof typeof types;
 export type MailKey = `${Event}:${string}`;
 
-export async function queueCommerceMail(tx: Prisma.TransactionClient, key: MailKey, userId: string, orderId?: string) {
-  const type = key.startsWith("receipt:") ? "PAYMENT_CONFIRMATION" : key.startsWith("invoice:") ? "ORDER_CONFIRMATION" : key.startsWith("quote:") ? "QUOTATION_NOTIFICATION" : key.startsWith("art-received:") ? "CUSTOM_REQUEST_CONFIRMATION" : "OTHER";
+export async function queueCommerceMail(tx: Prisma.TransactionClient, key: MailKey, userId?: string, orderId?: string, payload?: Prisma.InputJsonObject) {
+  const type = types[key.split(":")[0] as Event];
   await tx.notificationLog.upsert({ where: { idempotencyKey: key }, update: {}, create: {
-    idempotencyKey: key, provider, userId, orderId, notificationType: type, status: "QUEUED", nextAttemptAt: new Date(),
+    idempotencyKey: key, provider, userId, orderId, payload, notificationType: type, status: "QUEUED", nextAttemptAt: new Date(),
   } });
 }
 
-async function messageFor(key: string, archiveId: string) {
+async function messageFor(key: string, archiveId: string, payload: Prisma.JsonValue, orderId: string | null) {
   const [event, id] = key.split(":");
+  if (event === "contact-studio") return contactMessage(payload);
+  if (event === "contact-ack") return { to: z.object({ email: z.string().email() }).parse(payload).email, subject: "Your studio enquiry was received",
+    ...studioLetter({ title: "We received your enquiry", paragraphs: ["Thank you for contacting Habel Accessories. The studio will reply to the address supplied on the form. This is not a newsletter subscription."] }) };
+  if (event === "welcome") {
+    const sub = await prisma.newsletterSubscription.findUnique({ where: { consentRecordId: id } });
+    if (!sub || sub.unsubscribedAt) return null;
+    const url = new URL("/newsletter/unsubscribe", appUrl()); url.searchParams.set("token", createNewsletterUnsubscribeToken(sub.email));
+    return { to: sub.email, subject: "Studio notes subscription", ...studioLetter({ title: "You’re subscribed to studio notes", paragraphs: ["You can change this preference in your account or unsubscribe below."], action: { label: "Unsubscribe", url: url.href } }) };
+  }
+  if (event === "studio-art" || event === "studio-order") {
+    const to = z.string().email().parse(process.env.STUDIO_ALERT_EMAIL || process.env.CONTACT_RECIPIENT_EMAIL);
+    if (event === "studio-art") {
+      const request = await prisma.customRequest.findUniqueOrThrow({ where: { id }, select: { trackingNumber: true } });
+      return { to, subject: `New commission · ${request.trackingNumber}`, ...studioLetter({ title: "New custom artwork request", paragraphs: [`Request ${request.trackingNumber} is ready for studio review.`],
+        action: { label: "Open studio request", url: new URL(`/admin/custom-requests?tracking=${request.trackingNumber}`, appUrl()).href } }) };
+    }
+    const order = await prisma.order.findUniqueOrThrow({ where: { id }, select: { orderNumber: true } });
+    return { to, subject: `Paid studio order · ${order.orderNumber}`, ...studioLetter({ title: "A new order was paid", paragraphs: [`Open ${order.orderNumber} for the current payment and fulfilment details.`],
+      action: { label: "View studio order", url: new URL(`/admin/orders/${id}`, appUrl()).href } }) };
+  }
+  if (["failed-payment","return-open","return-update","refund","dispatch","delivered","tracking"].includes(event)) {
+    if (!orderId) throw new Error("Missing order for service update");
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { orderNumber: true, status: true, paidAt: true, user: { select: { email: true } } } });
+    const note = z.object({ title: z.string(), message: z.string(), orderStatus: z.string().optional(), returnId: z.uuid().optional(),
+      shipmentId: z.uuid().optional(), status: z.string().optional() }).parse(payload);
+    if ((event === "failed-payment" && order.paidAt) || (note.orderStatus && order.status !== note.orderStatus)) return null;
+    if (note.returnId && (await prisma.returnRequest.findUniqueOrThrow({ where: { id: note.returnId }, select: { status: true } })).status !== note.status) return null;
+    if (note.shipmentId && (await prisma.shipment.findUniqueOrThrow({ where: { id: note.shipmentId }, select: { status: true } })).status !== note.status) return null;
+    const returns = event === "return-open" || event === "return-update";
+    return { to: order.user.email, subject: `${note.title} · ${order.orderNumber}`, ...studioLetter({ title: note.title, paragraphs: [note.message],
+      action: { label: returns ? "View returns" : "View order", url: new URL(returns ? "/account?section=orders" : `/account/orders/${order.orderNumber}`, appUrl()).href } }) };
+  }
   if (event === "quote") {
     const quote = await prisma.quotation.findUniqueOrThrow({ where: { id }, include: { customRequest: { select: { trackingNumber: true, status: true, user: { select: { name: true, email: true } } } } } });
     if (quote.status !== "SENT" || quote.expiresAt <= new Date() || quote.customRequest.status !== "QUOTED") return null;
@@ -69,9 +109,9 @@ async function deliver(key: string) {
   const attempt = { id: job.id, attempts: job.attempts + 1 };
   try {
     // Archive a verified payment even when email credentials are temporarily unavailable.
-    const message = await messageFor(key, job.id);
+    const message = await messageFor(key, job.id, job.payload, job.orderId);
     if (!message) {
-      await prisma.notificationLog.update({ where: attempt, data: { status: "CANCELLED", errorMessage: "Quotation is no longer open.", nextAttemptAt: null } });
+      await prisma.notificationLog.update({ where: attempt, data: { status: "CANCELLED", errorMessage: "Notification no longer applies.", nextAttemptAt: null } });
       return "cancelled" as const;
     }
     const apiKey = process.env.BREVO_API_KEY, email = process.env.BREVO_SENDER_EMAIL;
@@ -80,7 +120,7 @@ async function deliver(key: string) {
     if (!response.ok) throw new Error(`Transactional email HTTP ${response.status}`);
     const result = await response.json() as { messageId?: string };
     if (!result.messageId) throw new Error("Missing provider acknowledgement");
-    await prisma.notificationLog.update({ where: attempt, data: { status: "SENT", providerReference: result.messageId, sentAt: new Date(), errorMessage: null, nextAttemptAt: null } });
+    await prisma.notificationLog.update({ where: attempt, data: { status: "SENT", providerReference: result.messageId, sentAt: new Date(), errorMessage: null, nextAttemptAt: null, payload: Prisma.DbNull } });
     return "sent" as const;
   } catch (error) {
     const delay = Math.min(60, 2 ** Math.min(job.attempts, 6)) * 60_000;

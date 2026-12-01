@@ -12,6 +12,8 @@ function providerKind(name: string): PaymentProviderKind {
   throw new Error("Unsupported payment provider");
 }
 
+const failedPaymentNotice = { title: "Payment not completed", message: "Safaricom did not confirm payment for this checkout. If money was deducted, contact the studio before paying again." };
+
 // All payment paths take the order lock before the payment/inventory rows, as does expiry.
 export async function lockOrder(tx: Prisma.TransactionClient, id: string, userId?: string) {
   const owner = userId ? Prisma.sql`AND user_id = ${userId}::uuid` : Prisma.empty;
@@ -133,6 +135,7 @@ export async function applyVerifiedPaymentEvent(client: PrismaClient, provider: 
         await queueCommerceMail(tx, `receipt:${payment.id}`, payment.order.userId, payment.orderId);
       } else {
         await tx.payment.update({ where: { id: payment.id }, data: { status: event.status, providerEventReference: event.eventId, providerResponseReference: event.eventId } });
+        await queueCommerceMail(tx, `failed-payment:${payment.id}`, payment.order.userId, payment.orderId, failedPaymentNotice);
       }
       return { duplicate: false, paymentId: payment.id, status: event.status };
     }
@@ -158,7 +161,9 @@ export async function applyVerifiedPaymentEvent(client: PrismaClient, provider: 
       }));
       await consumeReservationInTransaction(tx, { lines: stockLines, orderId: payment.orderId });
       await queueCommerceMail(tx, `receipt:${payment.id}`, payment.order.userId, payment.orderId);
+      await queueCommerceMail(tx, `studio-order:${payment.orderId}`, undefined, payment.orderId);
     } else {
+      await queueCommerceMail(tx, `failed-payment:${payment.id}`, payment.order.userId, payment.orderId, failedPaymentNotice);
       const updated = await tx.order.updateMany({ where: { id: payment.orderId, status: OrderStatus.PENDING_PAYMENT }, data: { status: OrderStatus.CANCELLED, paymentStatus: nextStatus } });
       if (updated.count !== 1) throw new Error("ORDER_STATE_CONFLICT");
       await tx.couponRedemption.deleteMany({ where: { orderId: payment.orderId } });

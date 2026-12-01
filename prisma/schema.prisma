@@ -759,6 +759,7 @@ model Review {
   rating     Int
   comment    String?
   isApproved Boolean  @default(false) @map("is_approved")
+  moderatedAt DateTime? @map("moderated_at")
   createdAt  DateTime @default(now()) @map("created_at")
   product    Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
   user       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -779,6 +780,7 @@ model NotificationLog {
   idempotencyKey    String?            @unique @map("idempotency_key")
   status            NotificationStatus @default(QUEUED)
   errorMessage      String?            @map("error_message")
+  payload           Json?
   attempts          Int                @default(0)
   nextAttemptAt     DateTime?          @map("next_attempt_at")
   sentAt            DateTime?          @map("sent_at")
@@ -885,8 +887,14 @@ model NewsletterSubscription {
   subscribedAt      DateTime      @default(now()) @map("subscribed_at")
   unsubscribedAt    DateTime?     @map("unsubscribed_at")
   providerContactId String?       @map("provider_contact_id")
+  syncedListId      Int?          @map("synced_list_id")
+  legacyListsPending Boolean      @default(false) @map("legacy_lists_pending")
+  syncDueAt         DateTime?     @map("sync_due_at")
+  syncLeaseUntil    DateTime?     @map("sync_lease_until")
+  syncAttempts      Int           @default(0) @map("sync_attempts")
   consentRecord     ConsentRecord @relation(fields: [consentRecordId], references: [id], onDelete: Restrict)
 
+  @@index([syncDueAt])
   @@map("newsletter_subscriptions")
 }
 

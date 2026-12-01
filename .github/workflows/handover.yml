@@ -1,0 +1,23 @@
+name: Shop handover checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      DATABASE_URL: postgresql://unused:unused@127.0.0.1:1/unused
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate && npx --no-install prisma validate && npx --no-install next typegen
+      - run: npm run lint && npm run typecheck && npm test
+      - run: echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      - run: npx --no-install playwright install --with-deps chromium webkit
+      - run: node --experimental-strip-types tests/integration/checkout-holds.mjs --navigation --payment-browser

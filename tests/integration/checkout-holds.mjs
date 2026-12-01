@@ -33,21 +33,27 @@ try {
   await writeFile(pwFile, secret + "\n", { mode: 0o600 });
   execFileSync(process.platform === "win32" ? "initdb.exe" : "initdb", ["-D", cluster, "-U", "hold_test", `--pwfile=${pwFile}`, "--auth=scram-sha-256", "--encoding=UTF8", "--locale=C"], { stdio: "ignore" });
   await rm(pwFile);
-  execFileSync(pgCtl, ["-D", cluster, "-l", join(temp, "pg.log"), "-o", `-p ${dbPort} -h 127.0.0.1`, "-w", "start"], { stdio: "ignore" });
+  execFileSync(pgCtl, ["-D", cluster, "-l", join(temp, "pg.log"), "-o",   `-p ${dbPort} -h 127.0.0.1${process.platform === "win32" ? "" : ` -k '${temp}'`}`, "-w", "start"], { stdio: "ignore" });
   started = true;
   client = new pg.Client({ connectionString: database });
   await client.connect();
   for (const dir of (await readdir("prisma/migrations", { withFileTypes: true })).filter(d => d.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (dir.name === "20261201020000_core_handover") {
+      await client.query(`WITH c AS (INSERT INTO consent_records(id,email,consent_type,granted,source,notice_version,granted_at)
+        VALUES(gen_random_uuid(),'legacy@example.invalid','MARKETING',true,'STOREFRONT_NEWSLETTER','old',now()) RETURNING id,email)
+        INSERT INTO newsletter_subscriptions(id,email,consent_record_id) SELECT gen_random_uuid(),email,id FROM c`);
+    }
     await client.query(await readFile(join("prisma", "migrations", dir.name, "migration.sql"), "utf8"));
   }
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const env = {
-    ...process.env, NODE_ENV: "production", APP_URL: "https://shop.example.invalid", DATABASE_URL: database, CRON_SECRET: secret, AUTH_SECRET: secret,
+    ...process.env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", APP_URL: "https://shop.example.invalid", DATABASE_URL: database, CRON_SECRET: secret, AUTH_SECRET: secret,
     MPESA_ENVIRONMENT: "sandbox", MPESA_CONSUMER_KEY: "fixture", MPESA_CONSUMER_SECRET: "fixture", MPESA_PASSKEY: "fixture",
     MPESA_SHORTCODE: "174379", MPESA_PARTY_B: "", MPESA_CALLBACK_URL: "https://shop.example.invalid/api/payments/webhooks/mpesa", MPESA_TRANSACTION_TYPE: "CustomerPayBillOnline",
     TEST_COMMERCE_DIR: temp, R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: secret, R2_BUCKET_NAME: "fixture",
     R2_PUBLIC_BASE_URL: "https://media.example.invalid", R2_CUSTOMER_ENCRYPTION_KEY: randomBytes(32).toString("base64url"), ADMIN_TOTP_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
+    BREVO_LEGACY_NEWSLETTER_LIST_IDS: "11,12", BREVO_NEWSLETTER_LIST_ID: "23", CONTACT_RECIPIENT_EMAIL: "studio@example.invalid", STUDIO_ALERT_EMAIL: "alerts@example.invalid",
     BREVO_API_KEY: "fixture", BREVO_SENDER_EMAIL: "sender@example.invalid", CHECKOUT_SHIPPING_OPTIONS_JSON: JSON.stringify([{ code: "pickup", name: "Test pickup", amount: "0" }]),
   };
   if (!process.argv.includes("--built")) execFileSync(process.execPath, [next, "build", "--webpack"], { env, stdio: "inherit" });
@@ -124,7 +130,7 @@ try {
   const events = await Promise.all([expect(callback(ref), 200), expect(callback(ref), 200)]);
   assert.equal(events.filter(r => r.duplicate).length, 1);
   await until(async () => (await one("select status from orders where id=$1", [order.id])).status === "REFUND_PENDING");
-  await until(async () => (await one("select status from notification_logs where order_id=$1", [order.id]))?.status === "SENT");
+  await until(async () => (await one("select status from notification_logs where order_id=$1 and notification_type='PAYMENT_CONFIRMATION'", [order.id]))?.status === "SENT");
   assert.deepEqual(await stock(last), { hand: 1, reserved: 1 });
   assert.equal((await one("SELECT status FROM orders WHERE id=$1", [order.id])).status, "REFUND_PENDING");
   assert.equal((await one("SELECT count(*)::int AS n FROM refunds WHERE status='PENDING'")).n, 1);
@@ -134,8 +140,8 @@ try {
   assert.equal(samePrompt.paymentId, timely.paymentId);
   await writeFile(join(temp, "mail-offline"), "");
   await expect(callback(timely.instruction.providerReference), 200);
-  await until(async () => (await one("select status from notification_logs where order_id=$1", [replacement.id]))?.status === "FAILED");
-  const receiptJob = await one("select id,status from notification_logs where order_id=$1 and provider='commerce-brevo'", [replacement.id]);
+  await until(async () => (await one("select status from notification_logs where order_id=$1 and notification_type='PAYMENT_CONFIRMATION'", [replacement.id]))?.status === "FAILED");
+  const receiptJob = await one("select id,status from notification_logs where order_id=$1 and notification_type='PAYMENT_CONFIRMATION'", [replacement.id]);
   assert.equal(receiptJob.status, "FAILED");
   const pendingArchive = await readFile(join(temp, `${receiptJob.id}.bin`));
   await rm(join(temp, "mail-offline"));
@@ -223,6 +229,8 @@ try {
   await expect(callback(failure.ref, { code: 1032, amount: null }), 200);
   await until(async () => (await paymentState(failure.id)).order_state === "CANCELLED");
   assert.equal((await paymentState(failure.id)).status, "CANCELLED"); assert.equal(await receipts(failure.id), 0);
+  await expect(cron(), 200);
+  assert.equal((await one("select status from notification_logs where order_id=$1 and notification_type='PAYMENT_FAILURE'", [failure.id])).status, "SENT");
   assert.deepEqual(await stock(failure.piece), { hand: 1, reserved: 0 });
   const conflict = await fiveShillingOrder();
   await expect(callback(conflict.ref), 200);
@@ -240,6 +248,8 @@ try {
     await checkPaymentBrowser({ base, origin: env.APP_URL, customer: await buyer(13), productId: await artwork(1, 5), callback, until, temp });
   }
   console.log("Daraja KES 5 fixtures passed: exact payment and receipt, no callback, missing amount, KES 4 underpayment, query conflict, cancellation and verification retry. No handset contacted.");
+  const { rehearseRecovery } = await import("./recovery.mjs");
+  await rehearseRecovery({ client, dbPort, secret, env, temp, port: await freePort(), next, order: replacement, owner: loser });
   console.log("Checkout holds passed: last-unit race, partial stock, cart limits, ten-minute expiry, replays, in-flight expiry, late refund review, timely settlement, cancellation and stock-read cleanup. No external payments.");
 } finally {
   if (app) { app.kill(); await stopped; }
